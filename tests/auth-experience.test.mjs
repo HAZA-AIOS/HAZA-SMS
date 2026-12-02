@@ -26,7 +26,7 @@ test("dashboard navigation is filtered to server-authorized modules", async () =
   assert.doesNotMatch(dashboard, /\["📚", "Classes"\]/);
   assert.doesNotMatch(dashboard, /activeView === "Classes"/);
   assert.match(access, /Create school account/);
-  assert.match(access, /Temporary passwords must be changed at first sign-in/);
+  assert.match(access, /Starter passwords must be changed at first sign-in/);
   assert.match(access, /Invite by verified email/);
 });
 

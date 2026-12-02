@@ -1,5 +1,4 @@
 "use client";
-import LessonPlanPrintLauncher from "./LessonPlanPrintLauncher";
 import {
   lazy,
   Suspense,
@@ -31,12 +30,13 @@ import "./styles/dashboard-kpi.css";
 import "./styles/dashboard-home-colours.css";
 import "./styles/dashboard-module-tabs.css";
 import type { PublicContentData } from "./PublicContentPanel";
-import StaffPersonalProfileForm from "./StaffPersonalProfileForm";
-import StudentPersonalProfileForm from "./StudentPersonalProfileForm";
 import type { StudentPersonalProfile } from "../lib/student-personal-profile";
 import { studentText } from "../lib/student-ui-language";
-import DashboardHelpAssistant from "./DashboardHelpAssistant";
 
+const LessonPlanPrintLauncher = lazy(() => import("./LessonPlanPrintLauncher"));
+const StaffPersonalProfileForm = lazy(() => import("./StaffPersonalProfileForm"));
+const StudentPersonalProfileForm = lazy(() => import("./StudentPersonalProfileForm"));
+const DashboardHelpAssistant = lazy(() => import("./DashboardHelpAssistant"));
 const AccessControlPanel = lazy(() => import("./AccessControlPanel"));
 const ConfigurationPanel = lazy(() => import("./ConfigurationPanel"));
 const SecurityPanel = lazy(() => import("./SecurityPanel"));
@@ -623,7 +623,7 @@ export default function DashboardShell({
               className="w-56 bg-transparent text-sm text-white outline-none placeholder:text-white/35"
             />
           </label>}
-          <LessonPlanPrintLauncher compact/>
+          <Suspense fallback={null}><LessonPlanPrintLauncher compact/></Suspense>
           <div className="relative">
             <button
               className="relative grid h-10 w-10 place-items-center rounded-xl border border-white/10 bg-white/5 transition hover:bg-violet-500/15"
@@ -818,12 +818,12 @@ export default function DashboardShell({
               </p>
             ) : null}
             {accountModal === "profile" && personalStudent ? (
-              <StudentPersonalProfileForm profile={studentProfile} theme={appearance.theme}
+              <Suspense fallback={<p role="status">Loading profile settings…</p>}><StudentPersonalProfileForm profile={studentProfile} theme={appearance.theme}
                 onSaved={({theme,...profile})=>{setStudentProfile(profile);appearance.applySaved(theme);setAccountProfile(current=>({...current,displayName:profile.displayName}));}}
-                onCancel={()=>setAccountModal(null)}/>
+                onCancel={()=>setAccountModal(null)}/></Suspense>
             ) : accountModal === "profile" && personalStaff ? (
-              <StaffPersonalProfileForm onCancel={()=>setAccountModal(null)}
-                onPhoto={()=>{setAccountMessage("");setAccountModal("photo");}}/>
+              <Suspense fallback={<p role="status">Loading profile settings…</p>}><StaffPersonalProfileForm onCancel={()=>setAccountModal(null)}
+                onPhoto={()=>{setAccountMessage("");setAccountModal("photo");}}/></Suspense>
             ) : accountModal === "profile" ? (
               <form className="grid gap-4" onSubmit={saveAccountProfile}>
                 <label className="grid gap-1.5 text-sm font-medium">
@@ -1126,12 +1126,12 @@ export default function DashboardShell({
           )}
         </Suspense>
       </section>
-      <DashboardHelpAssistant
+      <Suspense fallback={null}><DashboardHelpAssistant
         activeView={activeView}
         campusName={campusName}
         availableViews={[...availableViews]}
         onNavigate={navigateTo}
-      />
+      /></Suspense>
     </main>
   );
 }

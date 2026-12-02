@@ -15,9 +15,9 @@ test("home dashboard adds role-aware operational and action summaries", async ()
     "Operational snapshot",
     "Action centre",
     "Quick actions",
-    "Student overview",
+    "Students by campus",
     "Recent activity",
-    "Setup progress",
+    "Security & recovery",
   ]) {
     assert.match(home, new RegExp(section));
   }

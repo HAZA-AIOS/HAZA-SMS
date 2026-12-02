@@ -12,7 +12,7 @@ test("dashboard exposes the contextual help assistant", async () => {
     read("app/DashboardHelpAssistant.tsx"),
   ]);
 
-  assert.match(shell, /import DashboardHelpAssistant/);
+  assert.match(shell, /DashboardHelpAssistant = lazy\(\(\) => import\("\.\/DashboardHelpAssistant"\)\)/);
   assert.match(shell, /<DashboardHelpAssistant/);
   assert.match(shell, /activeView=\{activeView\}/);
   assert.match(shell, /availableViews=\{\[\.\.\.availableViews\]\}/);

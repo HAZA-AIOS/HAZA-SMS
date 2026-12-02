@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit --incremental false",
     "test:regression": "node --test tests/*.test.mjs",
     "certify:release": "node scripts/certify-release.mjs",
-    "verify": "npm run certify:release && npm run typecheck && npm run lint && npm run build && npm run test:regression",
+    "lint:ci": "bash scripts/sites-env.sh -- node scripts/verify-lint-baseline.mjs",
+    "verify": "npm run certify:release && npm run typecheck && npm run lint:ci && npm run build && npm run test:regression",
     "acceptance:local": "node scripts/sprint24-local-drills.mjs"
   },
   "dependencies": {

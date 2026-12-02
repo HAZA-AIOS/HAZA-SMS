@@ -8,11 +8,11 @@ const minDeadline=(...values:(number|null|undefined)[])=>{const defined=values.f
 export async function runnerAction(db:D1Database,a:AuthzContext,b:Row,audit:(action:string,id:string,meta?:Row)=>Promise<void>):Promise<Response>{
  if(assessmentAudience(a)!=='student')return fail('A linked student account is required.',403);
  const get=async()=>db.prepare('SELECT * FROM lms_assessment_attempts WHERE id=?1 AND organization_id=?2 AND student_id=?3').bind(String(b.attemptId||''),a.organizationId,a.linkedStudentId).first<Row>();
- let at=await get();if(!at||!at.runner_version)return fail('Timed runner attempt not found.',404);
+ const at=await get();if(!at||!at.runner_version)return fail('Timed runner attempt not found.',404);
  const x=await db.prepare('SELECT * FROM lms_assessments WHERE id=?1 AND organization_id=?2').bind(at.assessment_id,a.organizationId).first<Row>();
  if(!x||!await enrolled(db,a,x,a.linkedStudentId!))return fail('Attempt not found.',404);
  const snap=JSON.parse(at.snapshot_json),timing=snap.timing,questions=snap.questions as Row[],now=Date.now(),action=String(b.action);
- let states=(await db.prepare('SELECT * FROM lms_attempt_questions WHERE attempt_id=?1 AND organization_id=?2 ORDER BY position').bind(at.id,a.organizationId).all<Row>()).results;
+ const states=(await db.prepare('SELECT * FROM lms_attempt_questions WHERE attempt_id=?1 AND organization_id=?2 ORDER BY position').bind(at.id,a.organizationId).all<Row>()).results;
  const statePayload=async()=>{
   const current=await get();if(!current)return fail('Attempt not found.',404);const rows=(await db.prepare('SELECT * FROM lms_attempt_questions WHERE attempt_id=?1 AND organization_id=?2 ORDER BY position').bind(at!.id,a.organizationId).all<Row>()).results;
   const active=rows.find(r=>r.status==='active'),next=rows.find(r=>r.status==='not_opened'),q=active?questions.find(q=>q.id===active.question_id):null,released=!!x.show_result&&current.status==='graded';

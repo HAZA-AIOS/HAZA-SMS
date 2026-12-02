@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Privacy Policy | The Mentor School" };
@@ -5,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy Policy | The Mentor School" 
 export default function PrivacyPolicy() {
   return <main className="min-h-screen bg-[#080d21] px-5 py-12 text-slate-200 sm:py-20">
     <article className="mx-auto max-w-3xl rounded-2xl border border-violet-300/20 bg-[#111831] p-6 shadow-xl sm:p-12">
-      <a href="/" className="text-sm font-semibold text-violet-300 hover:text-white">← The Mentor School</a>
+      <Link href="/" className="text-sm font-semibold text-violet-300 hover:text-white">← The Mentor School</Link>
       <h1 className="mt-7 text-3xl font-bold text-white sm:text-4xl">Privacy Policy</h1>
       <p className="mt-3 text-slate-400">The Mentor School and HAZA-SMS · Last updated 27 October 2026</p>
       <div className="mt-10 space-y-8 leading-7 [&_h2]:mb-3 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-white [&_p+p]:mt-3">

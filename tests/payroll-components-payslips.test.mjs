@@ -52,7 +52,7 @@ test("salary assignment uses the locked basic salary from staff financial data",
     api,
     /selectedStaffBaseSalary: selectedStaffFinancial\?\.base_salary \?\? null/,
   );
-  assert.match(api, /const base = Number\(staff\?\.base_salary\)/);
+  assert.match(api, /const base = payBasis === "hourly" \? Number\(b\?\.baseSalary\) : Number\(staff\?\.base_salary\)/);
   assert.doesNotMatch(api, /base = Number\(b\?\.baseSalary\)/);
   assert.match(page, /campus_id,base_salary FROM staff/);
 });
@@ -64,12 +64,12 @@ test("salary profiles use a list with complete audited CRUD controls", async () 
     read("app/globals.css"),
   ]);
   assert.match(panel, /className="salary-profile-register"/);
-  assert.match(panel, /className="salary-profile-form"/);
+  assert.match(panel, /className=\{\x60salary-profile-form/);
   assert.match(panel, /<table>/);
   assert.doesNotMatch(panel, /className="salary-cards"/);
   assert.match(panel, /View salary profile/);
   assert.match(panel, /Edit salary profile/);
-  assert.match(panel, /Delete salary profile/);
+  assert.match(panel, /Archive salary profile/);
   assert.match(panel, /action: "archive_salary"/);
   assert.match(api, /action === "update_salary"/);
   assert.match(api, /action === "archive_salary"/);
@@ -89,7 +89,7 @@ test("empty approved periods expose recovery and generated payslips are printabl
   ]);
   assert.match(panel, /Reopen payroll and generate/);
   assert.match(panel, /No payslips generated/);
-  assert.match(panel, /View \/ print/);
+  assert.match(panel, /View or print payslip/);
   assert.match(route, /authorize\("payroll.view"\)/);
   assert.match(route, /i\.organization_id=\?2/);
   assert.match(route, /Print \/ Save PDF/);
@@ -106,11 +106,11 @@ test("payroll workspace provides tabbed balances, payments, advances and deducti
       read("app/api/security/data-cleanup/route.ts"),
     ]);
   for (const label of [
-    "Balance register",
-    "Create payslips",
-    "Payslip payments",
-    "Loan & advance",
-    "Deduction payables",
+    "Balance Register",
+    "Create Payslips",
+    "Payslip Payments",
+    "Loans & Advances",
+    "Deduction Payables",
   ])
     assert.match(panel, new RegExp(label.replace("&", "&")));
   assert.match(ledgerApi, /authorize\("payroll\.view"\)/);
@@ -125,7 +125,7 @@ test("payroll workspace provides tabbed balances, payments, advances and deducti
   ])
     assert.match(ledgerApi, new RegExp(action));
   assert.match(panel, /balanceStaffId/);
-  assert.match(panel, /complete\s+salary and\s+payment history/);
+  assert.match(panel, /Search or select a staff member to review salary dues and payments/);
   assert.match(panel, /openPayment\(v\)/);
   assert.match(panel, /TMSPR\$\{staffCode\}\$\{month\}\$\{year\}\$\{time\}/);
   assert.match(panel, /Reference is generated automatically/);

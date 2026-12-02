@@ -100,7 +100,7 @@ export async function GET(request?:Request){
     const lines=['Student,Admission number,Assessment,Attempt,Status,Score,Maximum,Percentage,Outcome',...safeAttempts.filter(x=>['submitted','graded','expired'].includes(x.status)).map(x=>[x.student_name,x.admission_number,x.assessment_title,x.attempt_no,x.status,x.status==='graded'?x.total_score:'',x.status==='graded'?x.maxScore:'',x.status==='graded'?x.percentage:'',x.passed===null?'':x.passed?'Passed':'Not passed'].map(cell).join(','))];
     return new Response(lines.join('\r\n'),{headers:{'content-type':'text/csv;charset=utf-8','content-disposition':'attachment; filename=assessment-results.csv','cache-control':'private, no-store'}});
   }
-  let banks:Assessment[]=[],questions:Assessment[]=[],options:Assessment[]=[],links:Assessment[]=[];
+  const banks:Assessment[]=[];let questions:Assessment[]=[],options:Assessment[]=[],links:Assessment[]=[];
   if(!learner){for(const b of await rows('SELECT * FROM lms_question_banks WHERE organization_id=?1 ORDER BY title',a.organizationId))if(await bankAccess(a,b.id))banks.push(b);
     const bankIds=new Set(banks.map(x=>x.id));questions=(await rows('SELECT * FROM lms_questions WHERE organization_id=?1 ORDER BY updated_at DESC',a.organizationId)).filter(x=>bankIds.has(x.bank_id));
     for(const b of banks)b.question_count=questions.filter(q=>q.bank_id===b.id&&q.status==='active').length;

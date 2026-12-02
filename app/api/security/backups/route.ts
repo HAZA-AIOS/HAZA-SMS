@@ -187,6 +187,16 @@ const tenantTables = [
   "notification_preferences",
   "migration_batches",
   "student_historical_ledger_entries",
+  "person_historical_records",
+  "finance_partners",
+  "finance_partner_entries",
+  "student_personal_profiles",
+  "student_family_contacts",
+  "staff_personal_profiles",
+  "live_sessions",
+  "live_session_access",
+  "live_class_settings",
+  "live_session_revisions",
   "whatsapp_connections",
   "whatsapp_templates",
   "whatsapp_consents",
@@ -236,7 +246,8 @@ const tenantTables = [
   "setting_revisions",
   "audit_logs",
 ] as const;
-const campusCommunicationTables = [
+const optionalTenantTables = [
+  "finance_opening_income", "finance_cash_cutoff",
   "campus_whatsapp_connections", "campus_whatsapp_consents", "campus_whatsapp_delivery",
   "email_campus_connections", "email_campus_templates", "email_campus_preferences",
   "email_campus_rules", "email_campus_events",
@@ -270,6 +281,7 @@ export async function POST(request: Request) {
         scope: "organization-database-records",
         fileBytesIncluded: false,
         sharedIdentityRecordsIncluded: false,
+        liveProviderCredentialsIncluded: false,
         organizationId: auth.organizationId,
         createdAt: new Date(createdAt).toISOString(),
         tables: [...tenantTables],
@@ -324,6 +336,8 @@ export async function POST(request: Request) {
         "SELECT cm.* FROM campus_memberships cm JOIN organization_memberships m ON m.id=cm.membership_id JOIN campuses c ON c.id=cm.campus_id WHERE m.organization_id=?1 AND c.organization_id=?1",
       membership_roles:
         "SELECT mr.* FROM membership_roles mr JOIN organization_memberships m ON m.id=mr.membership_id JOIN roles r ON r.id=mr.role_id LEFT JOIN campuses c ON c.id=mr.campus_id WHERE m.organization_id=?1 AND (r.organization_id=?1 OR r.organization_id IS NULL) AND (mr.campus_id IS NULL OR c.organization_id=?1)",
+      live_session_invitees:
+        "SELECT i.* FROM live_session_invitees i JOIN live_sessions s ON s.id=i.session_id JOIN staff st ON st.id=i.staff_id WHERE s.organization_id=?1 AND st.organization_id=?1",
       role_permissions:
         "SELECT rp.* FROM role_permissions rp JOIN roles r ON r.id=rp.role_id WHERE r.organization_id=?1",
     };
@@ -335,10 +349,10 @@ export async function POST(request: Request) {
     }
     // This schema is initialized by campus settings on demand. A backup made
     // before initialization must still work. Provider key material is encrypted.
-    const campusTables = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name IN (${campusCommunicationTables.map((_,i)=>`?${i+1}`).join(",")})`)
-      .bind(...campusCommunicationTables).all<{name:string}>();
+    const campusTables = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name IN (${optionalTenantTables.map((_,i)=>`?${i+1}`).join(",")})`)
+      .bind(...optionalTenantTables).all<{name:string}>();
     const availableCampusTables = new Set(campusTables.results.map(row=>row.name));
-    for(const table of campusCommunicationTables){
+    for(const table of optionalTenantTables){
       if(!availableCampusTables.has(table))continue;
       tables[table]=(await env.DB.prepare(`SELECT * FROM ${table} WHERE organization_id=?1`).bind(auth.organizationId).all()).results;
       (snapshot.manifest as {tables:string[]}).tables.push(table);

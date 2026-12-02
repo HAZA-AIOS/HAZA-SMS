@@ -20,6 +20,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Third-party distribution served verbatim, not application source.
+    "public/vendor/face-api-1.7.15.js",
   ]),
 ]);
 

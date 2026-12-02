@@ -1366,7 +1366,7 @@ export default function FeesPanel({
     if (!(await dialogs.confirm(`Prepare payable vouchers for ${legacyVoucherRows.length} students with imported balances totaling ${money(legacyVoucherTotal)}? This creates unpaid historical vouchers only; it does not record any payment or add recurring fees.`))) return;
     setHistoricalVoucherBatchBusy(true);
     setMessage("Preparing missing historical balance vouchers…");
-    let cursor="",created=0,total=0,skipped:{admissionNumber?:string;error?:string}[]=[],pages=0;
+    let cursor="",created=0,total=0,pages=0;const skipped:{admissionNumber?:string;error?:string}[]=[];
     try {
       while(pages<20){
         const response=await fetch("/api/fees",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"carry_legacy_balances_batch",campusId:data.campusId,issuedOn:localDateValue(new Date()),cursor,limit:25})});

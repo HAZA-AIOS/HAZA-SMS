@@ -25,7 +25,8 @@ export default function SearchFirstList({children,label='records',onSearch,live:
  const live=liveProp||browseOnFocus;
  const [opened,setOpened]=useState(false);
  const id=useId(),[input,setInput]=useState(''),[query,setQuery]=useState<string|null>(initialBrowse?'':null),[page,setPage]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(''),counter={matches:0};
- const searchHandler=useRef(onSearch);searchHandler.current=onSearch;
+ const searchHandler=useRef(onSearch);
+ useEffect(()=>{searchHandler.current=onSearch;},[onSearch]);
  useEffect(()=>{if(!live)return;const q=input.trim().toLocaleLowerCase(),controller=new AbortController();setPage(0);setError('');if(!q&&(!browseOnFocus||!opened)){setQuery(null);setBusy(false);return;}setQuery(browseOnFocus?q:null);setBusy(true);const timer=setTimeout(()=>{void(async()=>{try{await searchHandler.current?.(q,controller.signal,{browse:!q});if(!controller.signal.aborted)setQuery(q);}catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Search failed.');}finally{if(!controller.signal.aborted)setBusy(false);}})();},browseOnFocus&&!q?0:120);return()=>{clearTimeout(timer);controller.abort();};},[input,live,browseOnFocus,opened]);
  const result=query!==null?select(children,query,page,counter):null;
  const persistent=isValidElement<Props>(children)?Children.toArray(children.props.children).filter(node=>isValidElement<Props>(node)&&(node.type==='header'||/card-title/.test(node.props.className||''))):[];

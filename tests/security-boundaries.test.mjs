@@ -740,7 +740,8 @@ test("late fees, expenses and financial reports are protected and campus scoped"
   assert.match(source, /const canViewFinancial/);
   assert.match(panel, /Financial reports/);
   assert.match(panel, /Apply to eligible invoices/);
-  assert.match(panel, /Record expense/);
+  assert.match(panel, /Expense register & new expense/);
+  assert.match(panel, /createMode === "expense" \? "record_expense"/);
   assert.match(schema, /lateFeeRules\s*=\s*sqliteTable/);
   assert.match(schema, /expenses\s*=\s*sqliteTable/);
   assert.match(migration, /fee_late_fee_invoice_rule_uq/);

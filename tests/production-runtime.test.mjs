@@ -25,19 +25,19 @@ test('backup snapshots cover current school tables, isolate tenants, and verify 
  const db=new DatabaseSync(':memory:');
  for(const file of readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>f.endsWith('.sql')).sort())db.exec(read('drizzle/'+file));
  db.exec("INSERT INTO organizations(id,name,slug) VALUES('org','School','school'),('other','Other','other'); INSERT INTO users(id,display_name,email) VALUES('editor','Editor','editor@example.invalid'); INSERT INTO number_sequences(id,organization_id,sequence_type,next_value) VALUES('seq','org','invoice',27),('foreign-seq','other','invoice',999)");
- let stored, metadata, storageFails=false, authorized=true;
+ let stored, metadata, storageFails=false, authorized=true, schoolWide=true;
  const prepare=sql=>{let values=[];return {bind(...args){values=args;return this},async all(){return {results:db.prepare(sql).all(...values)}},async run(){return db.prepare(sql).run(...values)}}};
  globalThis.__backupEnv={DB:{prepare,async batch(statements){return Promise.all(statements.map(s=>s.run()))}},BUCKET:{async put(key,body,options){stored=body;metadata=options.customMetadata;assert.ok(key.startsWith('organizations/org/backups/'));},async head(){return storageFails?null:{size:Buffer.byteLength(stored),customMetadata:metadata}}}};
- globalThis.__backupAuth=async()=>authorized?{organizationId:'org',userId:'editor'}:null;
+ globalThis.__backupAuth=async()=>authorized?{organizationId:'org',userId:'editor',organizationWide:schoolWide}:null;
  const source=read('app/api/security/backups/route.ts').replace('import { env } from "cloudflare:workers";','const env=globalThis.__backupEnv;').replace(/import \{ authorize \} from "[^"]+";/,'const authorize=globalThis.__backupAuth;').replace(/import \{ enforceRateLimit, requireSameOrigin \} from "[^"]+";/,'const enforceRateLimit=async()=>true;const requireSameOrigin=()=>null;');
  const api=await import(url(source));const request=()=>new Request('https://school.test/api/security/backups',{method:'POST'});
- let response=await api.POST(request());assert.equal(response.status,200,await response.clone().text());
- const snapshot=JSON.parse(stored);assert.equal(snapshot.manifest.version,2);assert.equal(snapshot.manifest.fileBytesIncluded,false);assert.equal(snapshot.tables.number_sequences[0].next_value,27);assert.equal(snapshot.tables.number_sequences.length,1);assert.equal(snapshot.tables.organizations.length,1);
+ schoolWide=false;let response=await api.POST(request());assert.equal(response.status,403);schoolWide=true;response=await api.POST(request());assert.equal(response.status,200,await response.clone().text());
+ const snapshot=JSON.parse(stored);assert.equal(snapshot.manifest.version,2);assert.equal(snapshot.manifest.fileBytesIncluded,false);assert.equal(snapshot.manifest.liveProviderCredentialsIncluded,false);assert.equal('live_daily_credentials' in snapshot.tables,false);assert.equal(snapshot.tables.number_sequences[0].next_value,27);assert.equal(snapshot.tables.number_sequences.length,1);assert.equal(snapshot.tables.organizations.length,1);
  for(const {name} of db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()){
   const scoped=db.prepare(`PRAGMA table_info(${name})`).all().some(c=>c.name==='organization_id');
-  if(scoped&&!['backup_runs','rate_limits','managed_account_sessions','operational_cleanup_authorizations'].includes(name))assert.ok(snapshot.manifest.tables.includes(name),`Missing table: ${name}`);
+  if(scoped&&!['backup_runs','rate_limits','managed_account_sessions','operational_cleanup_authorizations','live_daily_credentials'].includes(name))assert.ok(snapshot.manifest.tables.includes(name),`Missing table: ${name}`);
  }
- for(const table of ['campus_memberships','membership_roles','role_permissions','student_guardians','assignment_resources'])assert.ok(snapshot.manifest.tables.includes(table));
+ for(const table of ['campus_memberships','membership_roles','role_permissions','student_guardians','assignment_resources','live_session_invitees'])assert.ok(snapshot.manifest.tables.includes(table));
  assert.equal(metadata.sha256,createHash('sha256').update(stored).digest('hex'));
  assert.equal(db.prepare("SELECT status FROM backup_runs ORDER BY rowid DESC LIMIT 1").get().status,'completed');
  storageFails=true;response=await api.POST(request());assert.equal(response.status,500);assert.equal(db.prepare("SELECT status FROM backup_runs ORDER BY rowid DESC LIMIT 1").get().status,'failed');

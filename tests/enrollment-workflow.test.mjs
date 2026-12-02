@@ -26,7 +26,7 @@ test("organization-wide student directory loads every accessible campus", async 
   assert.match(page, /campuses: accessibleCampuses/);
   assert.match(
     panel,
-    /defaultValue=\{data\.organizationWide \? "" : initialCampusId\}/,
+    /\[directoryCampusFilter, setDirectoryCampusFilter\] = useState\(\s*data\.organizationWide \? "" : data\.activeCampusId/,
   );
 });
 
@@ -40,7 +40,7 @@ test("enrolled and archived students use separate paginated directories", async 
   assert.match(panel, /Archived students/);
   assert.match(panel, /directory=current/);
   assert.match(panel, /query\.set\("directory", view\)/);
-  assert.match(route, /url\.searchParams\.get\("directory"\)==="archived"/);
+  assert.match(route, /requestedDirectory=url\.searchParams\.get\("directory"\),directory=requestedDirectory==="archived"/);
   assert.match(route, /s\.enrollment_status='archived'/);
   assert.match(route, /s\.enrollment_status<>'archived'/);
   assert.match(styles, /\.student-actions button \{[\s\S]*display: inline-flex/);
