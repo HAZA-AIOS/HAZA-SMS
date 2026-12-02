@@ -1,0 +1,26 @@
+/* Text-only enlargement; grids, spacing, colors and dashboard dimensions stay unchanged. */
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace{font-size:110%}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-columns{grid-template-columns:minmax(0,1fr);width:100%}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-columns>.lms-panel{width:100%;min-width:0}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-heading>div>span,body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-row b,body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-card-list b,body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-card-list i,body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-status{font-size:12.1px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-row.head{font-size:13.2px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .learning-stats strong{font-size:22.264px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .learning-stats span{font-size:19.8px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace :is(small,.curriculum-tabs button){font-size:13.31px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace :is(.learning-empty,.learning-message){font-size:13.2px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace :is(.curriculum-heading h2,.lms-panel h2,.learning-card h2){font-size:20.328px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-heading p{font-size:15.73px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .lms-panel header p{font-size:15.73px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace :is(button){font-size:14.52px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-tabs button,body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-actions button{font-size:13.31px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace :is(input,select,textarea,option){font-size:16.94px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .learning-form label{font-size:12.1px!important}
+body .tms-dashboard.tms-dashboard[data-dashboard-theme=original-mint] .dashboard-workspace .curriculum-workspace :is(.curriculum-row b,.curriculum-card-list b,.curriculum-card-list i,.curriculum-status,.curriculum-heading>div>span,.learning-form label){font-size:13.2px!important}
+/* Keep the register's intended 13px body scale; avoid unrelated dashboard span rules shrinking its cells. */
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-row:not(.head){font-size:14.3px!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-row>span{font-size:inherit!important}
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-row strong{font-size:inherit!important}
+
+body .tms-dashboard.tms-dashboard[data-dashboard-theme=original-mint] .dashboard-workspace .curriculum-workspace .curriculum-tabs button{font-size:14.3px!important}
+
+body .tms-dashboard.tms-dashboard .dashboard-workspace .curriculum-workspace .curriculum-card-list strong{font-size:16.94px!important}

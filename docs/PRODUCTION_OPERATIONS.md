@@ -55,7 +55,7 @@ Phase 16 automation and alert thresholds are documented in `PRODUCTION_AUTOMATIO
 
 ## Data protection and retention
 
-Monitoring rows are isolated by `organization_id`; API reads and writes require server-side permissions and organization-wide scope. Incident changes, service checks and threshold changes also write to the audit log. Monitoring tables are included in organization snapshots. The dashboard displays at most 100 filtered checks, 100 incidents, 30 capacity snapshots, 10 backups and 2,000 recent performance samples to keep reads bounded. Performance samples older than 30 days are removed during ingestion; longer-term aggregates belong to Phase 17.
+Monitoring rows are isolated by `organization_id`; API reads and writes require server-side permissions and organization-wide scope. Incident changes, service checks and threshold changes also write to the audit log. Monitoring tables are included in organization snapshots. The dashboard displays at most 100 filtered checks, 100 incidents, 30 capacity snapshots, 10 backups and 2,000 recent performance samples to keep reads bounded. Detailed performance samples older than 30 days are removed during ingestion; Phase 17 retains bounded daily aggregates for longer-term planning.
 
 ## Deployment validation
 

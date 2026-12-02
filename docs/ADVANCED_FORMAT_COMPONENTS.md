@@ -1,0 +1,4 @@
+# Sprint 23 component registration
+Before composition register app/ui/AdvancedQuestionControls.tsx: ClassificationResponse (selects plus optional drag/drop), ImageQuestionResponse (percentage point entry or numbered diagram regions), and QuestionStimulus (school-hosted image/audio with descriptive text).
+Register app/AdvancedQuestionAuthoring.tsx: structured category/item, rectangle/label authoring controls; immutable question-media upload and teacher-authored description; partial credit remains explicit.
+Compose in existing QuestionResponse and QuestionBankStudio. Existing runner autosave receives an explicit onResponseChange callback after pointer/drop updates; form submission and restored answers use the same serialized response structure as ordinary inputs. No automatic playback, external URLs, answer-region hints or private label mappings in learner projections.

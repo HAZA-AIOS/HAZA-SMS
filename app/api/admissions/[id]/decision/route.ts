@@ -1,3 +1,4 @@
+import {nextStudentNumber} from "../../../../../lib/student-number";
 import { env } from "cloudflare:workers";
 import { authorize, requireCampusAccess } from "../../../../../lib/authorization";
 import { enforceRateLimit, requireSameOrigin, safeMetadata } from "../../../../../lib/security";
@@ -41,7 +42,7 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   if(sectionId){const section=await env.DB.prepare("SELECT id FROM sections WHERE id=?1 AND organization_id=?2 AND campus_id=?3 AND class_id=?4 AND status='active'").bind(sectionId,auth.organizationId,application.campus_id,application.applying_class_id).first();if(!section)return Response.json({error:"Select a valid section for the application class."},{status:400});}
   const duplicate=await env.DB.prepare("SELECT id FROM students WHERE organization_id=?1 AND ((date_of_birth=?2 AND lower(first_name)=lower(?3) AND lower(coalesce(last_name,''))=lower(?4)) OR admission_number=?5) LIMIT 1").bind(auth.organizationId,application.date_of_birth,application.child_first_name,application.child_last_name??"",`TMS-${String(application.application_number).replace(/^APP-/,"")}`).first();if(duplicate)return Response.json({error:"A matching student record already exists. Review it before converting."},{status:409});
   const existingGuardian=await env.DB.prepare("SELECT id,family_id FROM guardians WHERE organization_id=?1 AND ((?2<>'' AND national_id=?2) OR primary_phone=?3) LIMIT 1").bind(auth.organizationId,application.guardian_national_id??"",application.primary_phone).first<{id:string;family_id:string|null}>();
-  const studentId=crypto.randomUUID(),enrollmentId=crypto.randomUUID(),familyId=existingGuardian?.family_id??crypto.randomUUID(),guardianId=existingGuardian?.id??crypto.randomUUID(),admissionNumber=`TMS-${String(application.application_number).replace(/^APP-/,"")}`;
+  const studentId=crypto.randomUUID(),enrollmentId=crypto.randomUUID(),familyId=existingGuardian?.family_id??crypto.randomUUID(),guardianId=existingGuardian?.id??crypto.randomUUID(),admissionNumber=await nextStudentNumber(env.DB,auth.organizationId,String(application.campus_id),new Date().toISOString().slice(0,10));
   const nameParts=String(application.guardian_name).trim().split(/\s+/),guardianFirst=nameParts.shift()||"Guardian",guardianLast=nameParts.join(" ")||null;
   const docs=await env.DB.prepare("SELECT d.*,a.asset_type FROM admission_documents d JOIN storage_assets a ON a.id=d.asset_id WHERE d.application_id=?1 AND d.organization_id=?2 AND d.verification_status='verified'").bind(id,auth.organizationId).all<Record<string,unknown>>(),photo=docs.results.find(v=>v.document_type==="student_photo");
   const statements=[

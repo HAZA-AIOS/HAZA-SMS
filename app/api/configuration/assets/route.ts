@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
-import { authorize } from "../../../../lib/authorization";
+import { authorize,requireCampusAccess } from "../../../../lib/authorization";
 import { enforceRateLimit, requireSameOrigin } from "../../../../lib/security";
 
 export const dynamic = "force-dynamic";
-const assetTypes = new Set(["logo_primary", "logo_secondary", "report_header", "principal_signature", "paid_stamp", "student_handbook"]);
+const assetTypes = new Set(["logo_primary", "logo_secondary", "report_header", "principal_signature", "paid_stamp", "student_handbook", "report_background", "vice_principal_signature", "section_head_signature", "accounts_signature", "exam_controller_signature"]);
 const contentTypes = new Set(["image/png", "image/jpeg", "application/pdf"]);
 
 export async function POST(request: Request) {
@@ -16,7 +16,11 @@ export async function POST(request: Request) {
   if (!(file instanceof File) || !assetTypes.has(assetType) || !contentTypes.has(file.type) || file.size < 1 || file.size > 10 * 1024 * 1024) {
     return Response.json({ error: "Choose a PNG, JPEG or PDF file up to 10 MB." }, { status: 400 });
   }
+  if (!campusId&&!auth.organizationWide)return Response.json({error:"School-wide settings permission is required."},{status:403});
+  if(assetType!=="student_handbook"&&file instanceof File&&file.type==="application/pdf")return Response.json({error:"Choose a PNG or JPEG image for branding and signatures."},{status:400});
+  if(assetType==="student_handbook"&&file instanceof File&&file.type!=="application/pdf")return Response.json({error:"Choose a PDF student handbook."},{status:400});
   if (campusId) {
+    const denied=await requireCampusAccess(auth,campusId,"asset.upload");if(denied)return denied;
     const campus = await env.DB.prepare("SELECT id FROM campuses WHERE id=?1 AND organization_id=?2").bind(campusId, auth.organizationId).first();
     if (!campus) return Response.json({ error: "Campus not found." }, { status: 404 });
   }

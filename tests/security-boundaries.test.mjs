@@ -6,7 +6,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("protected asset downloads are tenant-scoped", async () => {
   const source = await read("app/api/assets/[id]/route.ts");
-  assert.match(source, /authorize\("assets\.download"\)/);
+  assert.match(source, /auth\.permissions\.has\("assets\.download"\)/);
   assert.match(source, /organization_id=\?2/);
   assert.match(source, /cache-control":"private, no-store"/);
 });
@@ -41,7 +41,10 @@ test("campus membership is part of server authorization and denied access is aud
   assert.match(authorization, /organizationWide/);
   assert.match(authorization, /requireCampusAccess/);
   assert.match(authorization, /campus_scope_denied/);
-  assert.match(invitations, /role\.scope!=="organization"&&!campusId/);
+  assert.match(
+    invitations,
+    /\["campus","class"\]\.includes\(role\.scope\)&&!campusId/,
+  );
   assert.match(invitations, /INSERT INTO campus_memberships/);
 });
 
@@ -57,7 +60,7 @@ test("student, admission and staff boundaries enforce active campus scope", asyn
   assert.match(students, /requireCampusAccess\(auth,student\.home_campus_id/);
   assert.match(
     studentProfile,
-    /requireCampusAccess\(auth,\(student as \{home_campus_id:string\}\)\.home_campus_id/,
+    /requireCampusAccess\(\s*auth,\s*\(student as \{\s*home_campus_id:\s*string\s*\}\)\.home_campus_id/,
   );
   assert.match(
     admissions,
@@ -106,13 +109,21 @@ test("academic structure is permission protected and tenant scoped", async () =>
   const permissions = await read("lib/authorization.ts");
   const backup = await read("app/api/security/backups/route.ts");
   assert.match(source, /authorize\("academics\.view"\)/);
-  assert.match(source, /authorize\("academics\.manage"\)/);
+  assert.match(source, /"academics\.manage"/);
   assert.match(source, /organization_id=\?1/);
   assert.match(source, /organization_id=\?2/);
   assert.match(source, /owned\("academic_years"/);
   assert.match(source, /owned\("campuses"/);
   assert.match(source, /academic\.term\.create/);
   assert.match(source, /academic\.section\.create/);
+  assert.match(source, /action\.startsWith\("update_"\)/);
+  assert.match(source, /\$\{targetEntity\}\.update/);
+  assert.match(source, /This record is still in use/);
+  assert.match(source, /curriculum_mappings WHERE organization_id=\?1/);
+  assert.match(panel, /className="record-actions"/);
+  assert.match(panel, /Update class/);
+  assert.match(panel, /Archive \$\{row\.name\}/);
+  assert.match(panel, /Restore/);
   assert.match(panel, /action: "Add term"/);
   assert.match(panel, /action: "Add grade level"/);
   assert.match(panel, /action: "Add class \/ batch"/);
@@ -157,6 +168,30 @@ test("student directory operations are permission and tenant scoped", async () =
   assert.match(source, /students\.restore/);
 });
 
+test("student admission uses a full-width tab while profile dialogs retain scrolling", async () => {
+  const panel = await read("app/StudentDirectoryPanel.tsx");
+  const styles = await read("app/globals.css");
+  const route = await read("app/api/students/route.ts");
+  assert.match(panel, /<StudentAdmissionForm/);
+  assert.doesNotMatch(panel, /className="student-modal student-create"/);
+  assert.match(panel, /className="profile-scroll-area"/);
+  assert.match(panel, /role="dialog"\s+aria-modal="true"/);
+  assert.match(panel, /role="alertdialog"\s+aria-modal="true"/);
+  assert.doesNotMatch(panel, /\bconfirm\(action===/);
+  assert.match(styles, /\.student-modal-overlay\s*\{/);
+  assert.match(styles, /\.profile-scroll-area\s*\{[^}]*overflow-y:\s*auto/s);
+  assert.match(styles, /\.profile-sheet\s*\{[^}]*border-radius:\s*22px/s);
+  assert.match(
+    styles,
+    /\.tms-dashboard :is\(\.profile-form, \.profile-content\)/,
+  );
+  assert.match(styles, /\.tms-dashboard \.profile-tabs button\.active/);
+  assert.match(panel, /setInterval\(\(\)\s*=>\s*void refresh\(\),\s*15000\)/);
+  assert.match(panel, /visibilitychange/);
+  assert.match(panel, /window\.addEventListener\("focus",\s*onVisible\)/);
+  assert.match(route, /private, no-store, max-age=0, must-revalidate/);
+});
+
 test("complete student profiles and files remain tenant scoped", async () => {
   const profile = await read("app/api/students/[id]/route.ts");
   const assets = await read("app/api/students/[id]/assets/route.ts");
@@ -170,6 +205,8 @@ test("complete student profiles and files remain tenant scoped", async () => {
     /organizations\/\$\{auth\.organizationId\}\/students\/\$\{studentId\}/,
   );
   assert.match(assets, /student\.document\.upload/);
+  assert.match(assets, /Secure file storage is temporarily unavailable/);
+  assert.match(assets, /student record could not be saved/);
 });
 
 test("guardian and family management is permission and tenant scoped", async () => {
@@ -199,13 +236,36 @@ test("document verification and enrollment lifecycle are protected", async () =>
 test("bulk student import and export validate and isolate school data", async () => {
   const importer = await read("app/api/students/import/route.ts");
   const exporter = await read("app/api/students/export/route.ts");
+  const panel = await read("app/StudentDirectoryPanel.tsx");
+  const blankTemplate = await read("public/templates/student-import-blank.csv");
   assert.match(importer, /authorize\("students\.import"\)/);
-  assert.match(importer, /mode!=="commit"\|\|errors\.length/);
-  assert.match(importer, /campuses WHERE organization_id=\?1/);
+  assert.match(importer, /mode !== "commit" \|\| errors\.length/);
+  assert.match(importer, /classes WHERE organization_id=\?1/);
+  assert.match(importer, /expectedHeaders/);
+  assert.match(importer, /parseHtmlTable/);
+  assert.match(importer, /normalizeDate/);
+  assert.match(importer, /legacyGradeCode/);
+  assert.match(importer, /item\.campus_id === null/);
+  assert.match(importer, /negative amount for an advance\/credit balance/);
+  assert.match(importer, /INSERT INTO guardians/);
   assert.match(importer, /student\.bulk_import/);
   assert.match(exporter, /authorize\("students\.export"\)/);
   assert.match(exporter, /s\.organization_id=\?1/);
-  assert.match(exporter, /cache-control":"private, no-store"/);
+  assert.match(exporter, /Father- Contact No/);
+  assert.match(exporter, /"cache-control": "private, no-store"/);
+  assert.equal(
+    blankTemplate.trim(),
+    "Admission No,Admission Date,Batch Title,Student Name,Father- Name,Student CNIC,Father- CNIC,Father- Contact No,Mother- Occupation,Address,Per Month Fee,Balance Due",
+  );
+  assert.match(panel, /title="View student"/);
+  assert.match(panel, /title="Edit student"/);
+  assert.match(panel, /title="Archive student"/);
+  assert.match(
+    panel,
+    /Imported \$\{created\} student records/,
+  );
+  assert.match(panel, /cache:\s*"no-store"/);
+  assert.match(panel, /useEffect\(\(\)\s*=>\s*\{\s*let active = true/);
 });
 
 test("admission enquiry and application workflow is permission and tenant scoped", async () => {
@@ -299,6 +359,7 @@ test("printable admission records and reporting remain permission and tenant sco
 test("staff profiles, protected finances, files and bulk tools are tenant scoped", async () => {
   const staff = await read("app/api/staff/route.ts");
   const profile = await read("app/api/staff/[id]/route.ts");
+  const panel = await read("app/StaffDirectoryPanel.tsx");
   const assets = await read("app/api/staff/[id]/assets/route.ts");
   const importer = await read("app/api/staff/import/route.ts");
   const exporter = await read("app/api/staff/export/route.ts");
@@ -309,6 +370,12 @@ test("staff profiles, protected finances, files and bulk tools are tenant scoped
   assert.match(profile, /s\.id=\?1 AND s\.organization_id=\?2/);
   assert.match(profile, /staff\.financial/);
   assert.match(profile, /staff\.archive/);
+  assert.match(panel, /onSubmit=\{e=>save\(e,"financial"\)\}/);
+  assert.match(profile, /safeMetadata\(\{\s*section:\s*[\x27"]profile[\x27"]\s*\}\)/);
+  assert.doesNotMatch(
+    profile,
+    /bank_name=CASE WHEN[\s\S]*?profile_notes=/,
+  );
   assert.match(assets, /authorize\("staff\.documents"\)/);
   assert.match(
     assets,
@@ -328,6 +395,9 @@ test("teacher subject, class and class-teacher assignments are validated and ten
   assert.match(teachers, /authorize\("teacher_assignments\.view"\)/);
   assert.match(teachers, /"subjects\.manage"/);
   assert.match(teachers, /"teacher_assignments\.manage"/);
+  assert.match(teachers, /export async function PATCH/);
+  assert.match(teachers, /teacher\.subject\.update/);
+  assert.match(teachers, /teacher\.class\.update/);
   assert.match(teachers, /a\.organization_id=\?1/);
   assert.match(
     teachers,
@@ -354,6 +424,8 @@ test("staff attendance, corrections and leave approvals are tenant scoped and au
   const attendance = await read("app/api/staff-attendance/route.ts");
   const leave = await read("app/api/staff-leave/route.ts");
   const authorization = await read("lib/authorization.ts");
+  const page = await read("app/page.tsx");
+  const home = await read("app/HomeDashboardPanel.tsx");
   const backup = await read("app/api/security/backups/route.ts");
   assert.match(attendance, /authorize\("staff_attendance\.view"\)/);
   assert.match(attendance, /authorize\("staff_attendance\.manage"\)/);
@@ -366,6 +438,18 @@ test("staff attendance, corrections and leave approvals are tenant scoped and au
   assert.match(leave, /leave balance is insufficient/);
   assert.match(authorization, /"staff_attendance\.manage"/);
   assert.match(authorization, /"staff_leave\.approve"/);
+  assert.match(
+    authorization,
+    /staff:\s*\[[\s\S]*?"staff_attendance\.view"[\s\S]*?"staff_leave\.request"/,
+  );
+  assert.match(attendance, /auth\.linkedStaffId/);
+  assert.match(leave, /auth\.linkedStaffId/);
+  assert.match(
+    page,
+    /loadStaffAttendanceData\([\s\S]*?refreshedAccess\.linkedStaffId/,
+  );
+  assert.match(home, /Your staff workspace/);
+  assert.match(home, /restricted to your linked employee profile/);
   assert.match(backup, /"staff_attendance"/);
   assert.match(backup, /"staff_leave_requests"/);
 });
@@ -491,7 +575,7 @@ test("attendance reports, linked-parent visibility, correction approval and aler
   assert.match(reports, /authorize\("student_attendance\.report"\)/);
   assert.match(
     reports,
-    /lower\(s\.email\)=lower\(\?2\) OR lower\(g\.email\)=lower\(\?2\)/,
+    /auth\.linkedStudentId,auth\.linkedGuardianId,auth\.email/,
   );
   assert.match(
     reports,
@@ -656,7 +740,8 @@ test("late fees, expenses and financial reports are protected and campus scoped"
   assert.match(source, /const canViewFinancial/);
   assert.match(panel, /Financial reports/);
   assert.match(panel, /Apply to eligible invoices/);
-  assert.match(panel, /Record expense/);
+  assert.match(panel, /Expense register & new expense/);
+  assert.match(panel, /createMode === "expense" \? "record_expense"/);
   assert.match(schema, /lateFeeRules\s*=\s*sqliteTable/);
   assert.match(schema, /expenses\s*=\s*sqliteTable/);
   assert.match(migration, /fee_late_fee_invoice_rule_uq/);
@@ -680,7 +765,9 @@ test("cash bank summaries approvals and report exports are protected and tenant 
     auth = await read("lib/authorization.ts");
   assert.match(source, /action === "create_financial_account"/);
   assert.match(source, /action === "approve_expense"/);
-  assert.match(source, /You cannot approve or reject your own expense request/);
+  assert.match(source, /Another finance approver is available/);
+  assert.match(source, /selfApprovalOverride: selfDecision/);
+  assert.match(source, /No other active finance approver was available/);
   assert.match(source, /financial_account_id/);
   assert.match(source, /finance\.account\.create/);
   assert.match(exportRoute, /authorize\("finance\.export"\)/);
@@ -736,7 +823,7 @@ test("examination types assessments and grading are protected and tenant scoped"
   ])
     assert.match(migration, new RegExp("CREATE TABLE `" + table + "`"));
   assert.match(migration, /assessments_campus_date_idx/);
-  assert.match(panel, /PHASE 8D · EXAMINATION PERFORMANCE ANALYSIS/);
+  assert.match(panel, /Examinations, results and performance analysis/);
   assert.match(panel, /Grade configuration/);
   for (const table of [
     "examination_types",
@@ -756,6 +843,10 @@ test("marks entry result calculation and teacher remarks are protected and tenan
     backup = await read("app/api/security/backups/route.ts");
   assert.match(authorization, /"marks\.enter"/);
   assert.match(route, /action === "save_marks"/);
+  assert.match(route, /const completed = normalized\.filter/);
+  assert.match(route, /Enter marks for at least one student/);
+  assert.match(route, /THEN 'marks_entered' ELSE 'draft'/);
+  assert.match(route, /pending: records\.length - completed\.length/);
   assert.match(
     route,
     /Teachers may enter marks only for their assigned class and subject/,
@@ -764,8 +855,10 @@ test("marks entry result calculation and teacher remarks are protected and tenan
   assert.match(route, /grade_boundaries WHERE organization_id=\?1/);
   assert.match(route, /assessment\.marks\.save/);
   assert.match(route, /ON CONFLICT\(assessment_id,student_id\)/);
-  assert.match(panel, /PHASE 8D · EXAMINATION PERFORMANCE ANALYSIS/);
+  assert.match(panel, /Examinations, results and performance analysis/);
   assert.match(panel, /Save marks and calculate results/);
+  assert.match(panel, /setResultAssessment\(selectedAssessment\)/);
+  assert.match(panel, /loadResults\(resultAssessment \|\| selectedAssessment\)/);
   assert.match(panel, /Teacher remarks/);
   assert.match(schema, /assessmentMarks\s*=\s*sqliteTable/);
   assert.match(migration, /CREATE TABLE `assessment_marks`/);
@@ -775,10 +868,25 @@ test("marks entry result calculation and teacher remarks are protected and tenan
 });
 
 test("result approval publication and printable cards are protected and tenant scoped", async () => {
-  const route = await read("app/api/examination-results/route.ts"), card = await read("app/api/examination-results/cards/[studentId]/route.ts"), panel = await read("app/ExaminationSchedulePanel.tsx"), migration = await read("drizzle/0028_result_approval_publication.sql"), schema = await read("db/schema.ts"), authorization = await read("lib/authorization.ts"), backup = await read("app/api/security/backups/route.ts");
-  for (const permission of ["results.approve", "results.publish", "result_cards.print"]) assert.match(authorization, new RegExp(permission.replace(".", "\\.")));
+  const route = await read("app/api/examination-results/route.ts"),
+    card = await read("app/api/examination-results/cards/[studentId]/route.ts"),
+    panel = await read("app/ExaminationSchedulePanel.tsx"),
+    migration = await read("drizzle/0028_result_approval_publication.sql"),
+    schema = await read("db/schema.ts"),
+    authorization = await read("lib/authorization.ts"),
+    backup = await read("app/api/security/backups/route.ts");
+  for (const permission of [
+    "results.approve",
+    "results.publish",
+    "result_cards.print",
+  ])
+    assert.match(authorization, new RegExp(permission.replace(".", "\\.")));
   assert.match(route, /requireCampusAccess\(auth, campusId/);
   assert.match(route, /marks_entered.*submitted/);
+  assert.match(route, /\["draft", "marks_entered"\]/);
+  assert.match(route, /eligible_count/);
+  assert.match(panel, /readyToSubmit/);
+  assert.match(panel, /Marked students/);
   assert.match(route, /submitted.*approved/);
   assert.match(route, /approved.*published/);
   assert.match(route, /result_publications/);
@@ -786,12 +894,15 @@ test("result approval publication and printable cards are protected and tenant s
   assert.match(card, /status='published'/);
   assert.match(card, /result\.card\.print/);
   assert.match(card, /content-security-policy/);
-  assert.match(panel, /PHASE 8D · EXAMINATION PERFORMANCE ANALYSIS/);
+  assert.match(panel, /Examinations, results and performance analysis/);
   assert.match(panel, /Submit for approval/);
   assert.match(panel, /Publish results/);
   assert.match(panel, /Print card/);
   assert.match(schema, /resultPublications\s*=\s*sqliteTable/);
-  assert.match(schema, /assessments[\s\S]*submittedBy[\s\S]*publishedAt[\s\S]*assessments_publication_idx/);
+  assert.match(
+    schema,
+    /assessments[\s\S]*submittedBy[\s\S]*publishedAt[\s\S]*assessments_publication_idx/,
+  );
   assert.match(migration, /CREATE TABLE `result_publications`/);
   assert.match(migration, /assessments_publication_idx/);
   assert.match(backup, /"result_publications"/);
@@ -802,7 +913,10 @@ test("examination performance analysis is filtered, tenant scoped and exportable
   const panel = await read("app/ExaminationPerformancePanel.tsx");
   const examination = await read("app/ExaminationSchedulePanel.tsx");
   assert.match(route, /authorize\("examinations\.view"\)/);
-  assert.match(route, /requireCampusAccess\(auth, campusId, "examinations\.performance\.view"\)/);
+  assert.match(
+    route,
+    /requireCampusAccess\(auth, campusId, "examinations\.performance\.view"\)/,
+  );
   assert.match(route, /a\.organization_id=\?1 AND a\.campus_id=\?2/);
   assert.match(route, /academicYearId/);
   assert.match(route, /rank\(\) OVER/);
@@ -810,28 +924,43 @@ test("examination performance analysis is filtered, tenant scoped and exportable
   assert.match(panel, /Students needing support/);
   assert.match(panel, /Student performance ranking/);
   assert.match(panel, /Class and section comparison/);
-  assert.match(examination, /PHASE 8D · EXAMINATION PERFORMANCE ANALYSIS/);
+  assert.match(examination, /Examinations, results and performance analysis/);
 });
 
-test("learning resources and assignments are persistent, permission checked and campus scoped", async () => {
+test("learning resources and homework assignments are separated, persistent and campus scoped", async () => {
   const route = await read("app/api/learning/route.ts");
+  const homeworkRoute = await read("app/api/homework-assignments/route.ts");
   const panel = await read("app/LearningPanel.tsx");
+  const homeworkPanel = await read("app/HomeworkAssignmentsPanel.tsx");
   const schema = await read("db/schema.ts");
-  const migration = await read("drizzle/0030_learning_resources_assignments.sql");
+  const migration = await read(
+    "drizzle/0030_learning_resources_assignments.sql",
+  );
   const authorization = await read("lib/authorization.ts");
   const backup = await read("app/api/security/backups/route.ts");
-  for (const permission of ["learning.view", "resources.manage", "assignments.manage"]) assert.match(authorization, new RegExp(permission.replace(".", "\\.")));
+  for (const permission of [
+    "learning.view",
+    "resources.manage",
+    "assignments.manage",
+  ])
+    assert.match(authorization, new RegExp(permission.replace(".", "\\.")));
   assert.match(route, /authorize\("learning\.view"\)/);
   assert.match(route, /canAccessCampus\(auth, campusId\)/);
-  assert.match(route, /cl\.organization_id=\?5 AND cl\.campus_id=\?6/);
+  assert.match(homeworkRoute, /canAccessCampus\(auth, campusId\)/);
+  assert.match(homeworkRoute, /teacher_subject_assignments/);
   assert.match(route, /learning\.resource\.create/);
-  assert.match(route, /learning\.assignment\.create/);
-  assert.match(panel, /PHASE 9 · LEARNING DELIVERY/);
+  assert.match(homeworkRoute, /assignment\.create/);
+  assert.match(panel, /Learning Resources/);
   assert.match(panel, /Resource library/);
-  assert.match(panel, /Assignment register/);
+  assert.match(homeworkPanel, /kind === "homework"/);
+  assert.match(homeworkPanel, /New \{singular\}/);
   assert.match(schema, /learningResources\s*=\s*sqliteTable/);
   assert.match(schema, /assignments\s*=\s*sqliteTable/);
-  for (const table of ["learning_resources", "assignments", "assignment_resources"]) {
+  for (const table of [
+    "learning_resources",
+    "assignments",
+    "assignment_resources",
+  ]) {
     assert.match(migration, new RegExp("CREATE TABLE `" + table + "`"));
     assert.match(backup, new RegExp(table));
   }
@@ -844,17 +973,30 @@ test("communications notifications and direct messages are protected and tenant 
   const migration = await read("drizzle/0031_communication_notifications.sql");
   const authorization = await read("lib/authorization.ts");
   const backup = await read("app/api/security/backups/route.ts");
-  for (const permission of ["communications.view", "communications.send", "announcements.manage", "notifications.manage"]) assert.match(authorization, new RegExp(permission.replace(".", "\\.")));
+  for (const permission of [
+    "communications.view",
+    "communications.send",
+    "announcements.manage",
+    "notifications.manage",
+  ])
+    assert.match(authorization, new RegExp(permission.replace(".", "\\.")));
   assert.match(route, /authorize\("communications\.view"\)/);
-  assert.match(route, /om\.organization_id=\?2/);
+  assert.match(route, /om\.organization_id=\?1/);
   assert.match(route, /recipient_user_id=\?3/);
   assert.match(route, /communications\.announcement\.create/);
   assert.match(route, /communications\.message\.send/);
-  assert.match(panel, /PHASE 10 · COMMUNICATION &amp; NOTIFICATIONS/);
+  assert.match(panel, /School Communication Centre/);
   assert.match(panel, /Announcement register/);
   assert.match(panel, /Inbox &amp; sent/);
   assert.match(panel, /Notification centre/);
-  for (const table of ["communication_announcements", "direct_messages", "user_notifications"]) {
+  assert.match(panel, /const form=e\.currentTarget/);
+  assert.match(panel, /form\.reset\(\)/);
+  assert.doesNotMatch(panel, /currentTarget\.reset\(\)/);
+  for (const table of [
+    "communication_announcements",
+    "direct_messages",
+    "user_notifications",
+  ]) {
     assert.match(migration, new RegExp("CREATE TABLE `" + table + "`"));
     assert.match(backup, new RegExp(table));
   }
@@ -871,12 +1013,15 @@ test("parent and student portals expose only linked or self student records", as
   assert.match(authorization, /"portal\.family"/);
   assert.match(authorization, /"portal\.student"/);
   assert.match(route, /authorize\("portal\.view"\)/);
-  assert.match(route, /lower\(g\.email\)=lower\(\?2\)/);
-  assert.match(route, /lower\(email\)=lower\(\?2\)/);
+  assert.match(route, /auth\.linkedGuardianId,auth\.email/);
+  assert.match(route, /auth\.linkedStudentId,auth\.email/);
   assert.match(route, /links\.results\.some\(v=>v\.id===requested\)/);
   assert.match(route, /m\.student_id=\?2 AND a\.status='published'/);
   assert.match(route, /a\.status='published' AND a\.class_id=\?2/);
-  assert.match(route, /i\.organization_id=\?1 AND i\.student_id=\?2|organization_id=\?1 AND student_id=\?2/);
+  assert.match(
+    route,
+    /i\.organization_id=\?1 AND i\.student_id=\?2|organization_id=\?1 AND student_id=\?2/,
+  );
   assert.match(panel, /Parent Portal/);
   assert.match(panel, /Student Portal/);
   assert.match(panel, /Published examination results/);
@@ -898,10 +1043,34 @@ test("operations and asset records are permission protected campus scoped and au
   assert.match(route, /r\.organization_id=\?1/);
   assert.match(route, /operations\.record\.create/);
   assert.match(route, /operations\.record\.status/);
-  for (const section of ["Library", "Inventory & Assets", "Transport", "Visitors", "Complaints & Requests", "Certificates & Letters", "Medical", "Discipline", "School Events"]) assert.match(panel, new RegExp(section.replace("&", "&")));
-  assert.match(panel, /PHASE 12 · OPERATIONS & ASSET MANAGEMENT/);
+  for (const section of [
+    "Library",
+    "Inventory & Assets",
+    "Transport",
+    "Visitors",
+    "Complaints & Requests",
+    "Certificates & Letters",
+    "Medical",
+    "Discipline",
+    "School Events",
+  ])
+    assert.match(panel, new RegExp(section.replace("&", "&")));
+  assert.match(panel, /School Operations Centre/);
   assert.match(schema, /operationRecords\s*=\s*sqliteTable/);
   assert.match(migration, /CREATE TABLE `operation_records`/);
   assert.match(backup, /"operation_records"/);
 });
-test("advanced analytics is permission protected campus scoped and export controlled",async()=>{const route=await read("app/api/analytics/route.ts"),panel=await read("app/AnalyticsPanel.tsx"),auth=await read("lib/authorization.ts");assert.match(auth,/"analytics\.view"/);assert.match(auth,/"analytics\.export"/);assert.match(route,/authorize\("analytics\.view"\)/);assert.match(route,/\?2 IS NULL OR campus_id=\?2/);assert.match(route,/auth\.permissions\.has\("analytics\.export"\)/);assert.match(panel,/PHASE 13 · ADVANCED ANALYTICS & REPORTING/);assert.match(panel,/Leadership Intelligence/);assert.match(panel,/Enrollment by class/);assert.match(panel,/Financial collection/);assert.match(panel,/Operational health/)});
+test("advanced analytics is permission protected campus scoped and export controlled", async () => {
+  const route = await read("app/api/analytics/route.ts"),
+    panel = await read("app/AnalyticsPanel.tsx"),
+    auth = await read("lib/authorization.ts");
+  assert.match(auth, /"analytics\.view"/);
+  assert.match(auth, /"analytics\.export"/);
+  assert.match(route, /authorize\("analytics\.view"\)/);
+  assert.match(route, /\?2 IS NULL OR campus_id=\?2/);
+  assert.match(route, /auth\.permissions\.has\("analytics\.export"\)/);
+  assert.match(panel, /Leadership Intelligence/);
+  assert.match(panel, /Enrollment by class/);
+  assert.match(panel, /Financial collection/);
+  assert.match(panel, /Operational health/);
+});

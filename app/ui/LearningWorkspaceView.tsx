@@ -1,0 +1,37 @@
+'use client';
+export type WorkspaceAction={tab:'assessments'|'achievements'|'gradebook'|'submissions'|'activities'|'progress'|'reports';kind?:'assessment'|'attempt';id?:string;studentId?:string;pathwayId?:string};
+type Item=Record<string,any>;
+export type WorkspaceData={progressVisible?:boolean;role:string;selectedStudentId:string;learners:{id:string;name:string}[];learnerCount:number;canView:boolean;canReview:boolean;canManage:boolean;count:Record<string,number>;activities:Item[];activityCount:number;assessments:Item[];attempts:Item[];attemptCount:number;pathways:Item[];pathwayCount:number;classes:Item[];classCount:number;options:Record<string,{id:string;name:string}[]>;generatedAt:number};
+const when=(n:unknown)=>n?new Date(Number(n)).toLocaleString():'No due date';
+export default function LearningWorkspaceView({data,onOpen}:{data:WorkspaceData;onOpen:(action:WorkspaceAction)=>void}){
+ const learner=['student','parent'].includes(data.role),staff=!learner;
+ const metrics=learner?[['pendingActivities','Activities to finish'],['availableAssessments','Assessment opportunities'],['activeAttempts','Active / suspended attempts'],['releasedResults','Released results']]:[['learners','Enrolled learners'],['marking','Assessment marking queue'],['awaitingRelease','Graded attempts awaiting release'],['awaitingFinalization','Mastery finalization queue']];
+ return <div className="consolidated-learning-view">
+ {!data.canView&&<p className="learning-empty">Your account has Learning access but no assignment-view permission. Ask your school administrator to review your access.</p>}
+ <div className="learning-stats">{metrics.map(([key,label])=><article key={key}><strong>{data.count[key]||0}</strong><small>{label}</small></article>)}</div>
+ <div className="lms-overview-grid">
+ <section className="lms-panel"><h2>{data.role==='parent'?'Child’s assessment activity':learner?'My next assessment actions':'Assessment review queue'}</h2><p>{learner?'Open an assessment to check its current availability, prerequisites and retake rules.':'Submitted work, results awaiting release, mastery finalization and released results below their pass mark.'}</p>
+ {data.attempts.map(at=><article className="workspace-work-item" key={at.id}><strong>{at.title}</strong><p>{at.studentName} · {at.subject} · {at.className}</p><p>{String(at.status).replaceAll('_',' ')}{at.released&&at.percentage!==null?' · '+Number(at.percentage).toFixed(1)+'%':learner?' · Result awaiting grading or release':''}{at.needsRelease?' · Awaiting release':''}{at.needsFinalization?' · Finalization needed':''}{at.belowPass?' · Below pass mark':''}</p><small>{when(at.when)}</small>
+ {at.resume&&<button type="button" onClick={()=>onOpen({tab:'assessments',kind:'assessment',id:at.assessmentId})}>Resume assessment</button>}
+ {learner&&at.status==='suspended'&&<p>Paused by staff. Contact your teacher.</p>}
+ {staff&&data.canReview&&at.needsMarking&&<button type="button" onClick={()=>onOpen({tab:'assessments',kind:'attempt',id:at.id})}>Mark attempt</button>}
+ {staff&&data.canManage&&(at.needsRelease||at.needsFinalization||at.belowPass)&&<button type="button" onClick={()=>onOpen({tab:at.needsRelease?'gradebook':'assessments'})}>{at.needsRelease?'Review result release':at.needsFinalization?'Review mastery finalization':'Review learning evidence'}</button>}
+ </article>)}
+ {learner&&data.assessments.map(x=><article className="workspace-work-item" key={x.id}><strong>{x.title}</strong><p>{x.subject} · {x.className} · {String(x.type).replaceAll('_',' ')}</p>{x.closesAt&&<small>Closes {when(x.closesAt)}</small>}<button type="button" onClick={()=>onOpen(data.role==='parent'?{tab:'assessments'}:{tab:'assessments',kind:'assessment',id:x.id})}>{data.role==='parent'?'View child assessments':'Open assessment'}</button></article>)}
+ {!data.attempts.length&&(!learner||!data.assessments.length)&&<p className="learning-empty">No assessment actions in this view.</p>}
+ <p className="workspace-note">Shows up to 40 relevant attempts and 20 assessment opportunities. Opening an item never starts or submits it automatically.</p>
+ </section>
+ <section className="lms-panel"><h2>{learner?'Assigned activities':'Teaching activities'}</h2><p>{learner?'Instructions and the latest submission status for the selected learner.':'Published and draft activities within your current teaching or campus scope.'}</p>
+ {data.activities.map(x=><article className="workspace-work-item" key={x.id+':'+(x.student_id||'')}><strong>{x.title}</strong><p>{x.subject_name} · {x.class_name}{x.student_name?' · '+x.student_name:''}</p><p>{x.status} · {learner?String(x.submissionStatus).replaceAll('_',' '):x.kind}</p><small>Due {when(x.due_at)}{x.pending&&x.due_at&&x.due_at<data.generatedAt?' · Overdue':''}</small><details><summary>Read instructions</summary><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{x.instructions||'No additional instructions.'}</p></details></article>)}
+ {!data.activities.length&&<p className="learning-empty">No activities match this view.</p>}
+ <p>Showing {data.activities.length} of {data.activityCount} activities.</p>
+ {data.canView&&<button type="button" onClick={()=>onOpen({tab:'submissions'})}>{learner?'Open submissions & feedback':'Open submission review'}</button>}
+ </section>
+ </div>
+ <section className="lms-panel"><h2>Mastery, badges & certificates</h2>
+ {data.progressVisible===false?<p>Your school has disabled progress summaries for this account type.</p>:!data.selectedStudentId?<p>Select a learner above to inspect current subject progress and certificate readiness.</p>:!data.pathways.length?<p>No active mastery pathway is available for this learner in the selected scope.</p>:<div className="workspace-pathway-grid">{data.pathways.map(p=><article className="workspace-work-item" key={p.id}><h3>{p.subject} · {p.className}</h3><p>{p.completed} / 5 levels completed · {p.badges} / 6 badges recorded{p.readyBadges?' · '+p.readyBadges+' ready to record':''}</p><progress value={p.completed} max={5} aria-label={p.subject+' mastery levels completed'}/><p>Certificate: {p.certificate.status==='not_issued'?(p.certificate.canIssue?'Ready for staff issuance':'Requirements pending'):String(p.certificate.status).replaceAll('_',' ')}</p><button type="button" onClick={()=>onOpen({tab:'achievements',studentId:data.selectedStudentId,pathwayId:p.id})}>Open achievements & certificate</button></article>)}</div>}
+ {data.pathwayCount>20&&<p>Showing the latest 20 of {data.pathwayCount} active pathways. Narrow the subject or class filter for more.</p>}
+ </section>
+ {staff&&<section className="lms-panel"><h2>{data.role==='teacher'?'My teaching classes':'Campus & class overview'}</h2><p>Counts reflect the selected overview filters. Learner counts are distinct within each campus/class; the same learner may be enrolled in more than one class/year.</p><div className="workspace-pathway-grid">{data.classes.map(c=><article className="workspace-work-item" key={c.campusId+':'+c.classId}><h3>{c.className}</h3><p>{c.campus} · {c.learners} learners</p><p>{c.activities} activities · {c.assessments} assessments · {c.marking} attempts to mark</p></article>)}</div>{!data.classes.length&&<p>No enrolled classes or teaching work match this view.</p>}{data.classCount>50&&<p>Showing 50 of {data.classCount} classes. Narrow the campus filter.</p>}<p>{data.count.assignmentMarking||0} submitted activity attempts await review · {data.count.belowPass||0} released assessment attempts are below their pass mark.</p></section>}
+ </div>;
+}

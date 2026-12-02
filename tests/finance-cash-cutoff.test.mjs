@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import ts from 'typescript';
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+const load = (path, modules) => {
+  const exports = {};
+  new Function('require','exports',ts.transpile(read(path),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(name=>modules[name],exports);
+  return exports;
+};
+
+test('cash cutoff is dated, signed and limited to a campus-owned cash account; saving twice does not double it', async () => {
+  const sql = new DatabaseSync(':memory:');
+  sql.exec(`PRAGMA foreign_keys=OFF; CREATE TABLE financial_accounts(id PRIMARY KEY,organization_id,campus_id,account_type,status,code,opening_balance);
+    INSERT INTO financial_accounts VALUES('h','org','hadi','cash','active','DEMO-CAMPUS-CASH-01',0),('m','org','main','cash','active','CASH-SCHOOL',500),('hb','org','hadi','bank','active','HADI-BANK',0);
+    CREATE TABLE audit_logs(id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome,metadata_json);`);
+  const db={prepare(q){let args=[];const execute=method=>{const values=[];const query=q.replace(/\?(\d+)/g,(_,n)=>(values.push(args[Number(n)-1]),'?'));return sql.prepare(query)[method](...values);};return {bind(...v){args=v;return this},run:async()=>execute('run'),first:async()=>execute('get')};},async batch(items){sql.exec('BEGIN');try{for(const item of items)await item.run();sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}}};
+  const worker={'cloudflare:workers':{env:{DB:db}}};
+  const schema=load('lib/finance-cash-cutoff.ts',worker);
+  const auth={organizationId:'org',userId:'u',organizationWide:false,permissions:new Set(['finance.accounts','settings.edit'])};
+  const {POST}=load('app/api/finance/cash-cutoff/route.ts',{...worker,'../../../../lib/authorization':{authorize:async()=>auth,requireCampusAccess:async()=>null},'../../../../lib/finance-cash-cutoff':schema,'../../../../lib/security':{requireSameOrigin:()=>null,safeMetadata:JSON.stringify}});
+  const today=new Date().toISOString().slice(0,10);
+  const input={campusId:'hadi',accountId:'h',amount:212300,cutoffDate:today};
+  const submit=payload=>POST(new Request('https://school.test/api/finance/cash-cutoff',{method:'POST',body:JSON.stringify(payload)}));
+  assert.equal((await submit(input)).status,403);
+  auth.organizationWide=true;
+  assert.equal((await submit({...input,accountId:'m'})).status,409);
+  assert.equal((await submit({...input,accountId:'hb'})).status,409);
+  assert.equal((await submit({...input,cutoffDate:'2025-02-30'})).status,400);
+  assert.equal((await submit(input)).status,200);
+  assert.equal((await submit(input)).status,200);
+  const cash=sql.prepare(`SELECT a.opening_balance+${schema.cashCutoffAmount('?3')} balance FROM financial_accounts a WHERE a.organization_id=?1 AND a.campus_id=?2 AND a.account_type='cash'`);
+  assert.equal(cash.get('org','hadi',today).balance-200000,12300);
+  assert.equal(cash.get('org','hadi','2000-01-01').balance,0);
+  assert.equal(cash.get('org','main',today).balance,500);
+  assert.equal(sql.prepare('SELECT count(*) n FROM finance_cash_cutoff').get().n,1);
+  assert.equal(sql.prepare("SELECT count(*) n FROM audit_logs WHERE campus_id='hadi' AND action='finance.cash_cutoff.set'").get().n,2);
+  sql.close();
+});

@@ -4,7 +4,7 @@ export const dynamic="force-dynamic";
 export async function GET(){try{
  const org=await publicSchool();const [campuses,classes]=await Promise.all([
  env.DB.prepare("SELECT id,name FROM campuses WHERE organization_id=?1 AND status='active' ORDER BY is_main DESC,name").bind(org).all(),
- env.DB.prepare("SELECT id,name,campus_id FROM classes WHERE organization_id=?1 AND status='active' ORDER BY name").bind(org).all()]);
+ env.DB.prepare("SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.campus_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' ORDER BY g.sort_order,cl.sort_order,cl.name").bind(org).all()]);
  return Response.json({campuses:campuses.results,classes:classes.results},{headers:noStore});
  }catch(e){return fail(e)}}
 export async function POST(request:Request){let uploadedKey:string|undefined;try{

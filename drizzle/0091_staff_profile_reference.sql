@@ -1,0 +1,16 @@
+ALTER TABLE staff ADD COLUMN father_name text;
+ALTER TABLE staff ADD COLUMN mother_name text;
+ALTER TABLE staff ADD COLUMN place_of_birth text;
+ALTER TABLE staff ADD COLUMN cnic_expires_on text;
+ALTER TABLE staff ADD COLUMN social_security_number text;
+ALTER TABLE staff ADD COLUMN eobi_number text;
+ALTER TABLE staff ADD COLUMN disability_details text;
+ALTER TABLE staff ADD COLUMN building text;
+ALTER TABLE staff ADD COLUMN postal_code text;
+ALTER TABLE staff ADD COLUMN landline text;
+ALTER TABLE staff ADD COLUMN emergency_landline text;
+ALTER TABLE staff ADD COLUMN emergency_building text;
+ALTER TABLE staff ADD COLUMN emergency_address text;
+ALTER TABLE staff ADD COLUMN emergency_city text;
+ALTER TABLE staff ADD COLUMN emergency_province text;
+ALTER TABLE staff ADD COLUMN job_type text;

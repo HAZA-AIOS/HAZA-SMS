@@ -1,0 +1,63 @@
+/* One additional control inside the existing account menu; no shell geometry changes. */
+.tms-dashboard .dashboard-appearance-control{padding:10px 12px;border-block:1px solid #ffffff19}.tms-dashboard .dashboard-appearance-control label{display:grid;gap:7px;font-size:13px;font-weight:600}.tms-dashboard .dashboard-appearance-control select{width:100%;padding:8px 10px;border:1px solid #645374;border-radius:8px;background:#211c33;color:#fff;font:inherit}.tms-dashboard .dashboard-appearance-control small{display:block;margin-top:6px;font-size:12px;line-height:1.5;color:#ccc2db}
+@media screen {
+.tms-dashboard[data-dashboard-theme="original-mint"],.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace{background:var(--dash-canvas)!important;color:var(--dash-text)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] :is([class*="bg-[#0"],[class*="bg-[#1"],[class*="bg-slate-9"],[class*="bg-white/"]){background:var(--dash-surface)!important;color:var(--dash-text)}
+.tms-dashboard[data-dashboard-theme="original-mint"] :is([class*="text-white"],[class*="text-slate-1"],[class*="text-slate-2"],[class*="text-violet-2"],[class*="text-violet-3"]){color:var(--dash-text)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] :is([class*="text-white/"],[class*="text-violet-200/"]){color:var(--dash-muted)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] :is([class*="border-white/"],[class*="border-violet-"],[class*="border-fuchsia-"]){border-color:var(--dash-border)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] :is(input,select,textarea){color-scheme:light;background:var(--dash-surface)!important;color:var(--dash-text)!important;border-color:var(--dash-border-strong)!important;caret-color:var(--dash-primary)}
+.tms-dashboard[data-dashboard-theme="original-mint"] :is(input,textarea)::placeholder{color:var(--dash-muted)!important;opacity:1}
+.tms-dashboard[data-dashboard-theme="original-mint"] :is(input,select,textarea):disabled{background:var(--dash-surface-raised)!important;color:var(--dash-muted)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] :is(input[type=checkbox],input[type=radio]){accent-color:var(--dash-active)}
+.tms-dashboard[data-dashboard-theme="original-mint"] :is(button,a,input,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--dash-active);outline-offset:3px}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-header{background:var(--dash-surface)!important;border-color:var(--dash-border)!important;box-shadow:0 2px 8px rgb(6 59 53 / 6%)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-header button{background:var(--dash-surface-raised)!important;color:var(--dash-primary)!important;box-shadow:none!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-header button[aria-label="Open account settings"]{background:var(--dash-primary)!important;color:#fff!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-sidebar{background:var(--dash-sidebar)!important;border-color:var(--dash-sidebar-border)!important;color:#fff!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-sidebar :is(a,button,span,strong,b,small){color:#fff!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-sidebar :is(.sidebar-category-heading,[class*="text-white/"]){color:var(--dash-sidebar-muted)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-sidebar button{background:transparent!important;background-image:none!important;border-color:transparent!important;box-shadow:none!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-sidebar button:hover{background:var(--dash-sidebar-raised)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-sidebar button[aria-current=page]{background:var(--dash-active)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace :is(button.active,button.primary,button.primary-action,button[type=submit],.student-add,.convert-button,.config-save,.analytics-filters button,.learning-form>button,.communication-form>button,.operations-form>button,.public-content-form-actions button,.permission-heading button,.role-form-actions button:not(.danger)),.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace a.analytics-export{background:var(--dash-primary)!important;border-color:var(--dash-primary)!important;color:#fff!important;background-image:none!important;text-shadow:none!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace :is(.record-actions,.year-row-actions,.fee-crud-actions,.salary-crud-actions,.account-actions,.exam-crud-actions) button{background:var(--dash-primary)!important;color:#fff!important;border-color:var(--dash-primary)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace form>button:last-of-type,.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace form footer>button:last-child{background:var(--dash-primary)!important;color:#fff!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace :is(.academic-stats,.student-stats,.exam-summary,.fee-summary,.staff-stats,.report-kpis)>article{background:var(--dash-surface)!important;color:var(--dash-text)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace button[class*="text-left"]{background:var(--dash-surface)!important;color:var(--dash-text)!important;box-shadow:0 3px 12px rgb(6 59 53 / 5%)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace :is(input,select,textarea,button){font-size:14px}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace :is(small,dt){font-size:12px;line-height:1.5}
+.tms-dashboard[data-dashboard-theme="original-mint"] [class*="bg-black/"]{background:rgb(15 42 35 / 42%)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-appearance-control select{border-color:var(--dash-border)!important}.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-appearance-control small{color:var(--dash-muted)!important}
+body:has(.tms-dashboard[data-dashboard-theme="original-mint"]) .app-confirm-dialog{background:#f6fbf9!important;color:#193c34!important;border-color:#b4d7c8!important;color-scheme:light}
+body:has(.tms-dashboard[data-dashboard-theme="original-mint"]) .app-confirm-dialog header{background:#e4f4ee!important;color:#193c34!important;border-color:#cfe7dd!important}
+body:has(.tms-dashboard[data-dashboard-theme="original-mint"]) .app-confirm-dialog :is(button,textarea){background:#eaf6f0!important;color:#193c34!important;border-color:#b4d7c8!important}
+body:has(.tms-dashboard[data-dashboard-theme="original-mint"]) .app-confirm-dialog .app-dialog-confirm{background:#075048!important;color:#fff!important}
+/* Preserve translucent backdrops and unambiguous selected/status states. */
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace [class$="-overlay"]{background:rgb(15 42 35 / 42%)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-workspace :is(.access-tabs,.config-tabs,.attendance-view-tabs,.payroll-workspace nav,.academic-workspace nav,.promotion-workspace nav,.timetable-workspace>nav,.exam-workspace>nav,.fee-workspace>nav) button:is(.active,[aria-selected=true]){background:var(--dash-primary)!important;color:#fff!important;border-color:var(--dash-primary)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .academics-page .academic-list-status.active{background:var(--dash-success-bg)!important;color:var(--dash-success)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .academics-page .academic-list-status.archived{background:var(--dash-surface-raised)!important;color:var(--dash-muted)!important}
+body:has(.tms-dashboard[data-dashboard-theme="original-mint"]) .app-confirm-dialog::backdrop{background:rgb(15 42 35 / 42%)}
+body:has(.tms-dashboard[data-dashboard-theme="original-mint"]) .app-confirm-dialog header h2{color:#193c34!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-header a{color:var(--dash-primary)!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] .dashboard-header span.bg-violet-700{background:var(--dash-primary)!important;color:#fff!important}
+/* More visible form boundaries in Mint; explicit specificity clears legacy form adapters without changing Dark or layouts. */
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard :is(input:where(:not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=color]):not([type=range]):not([type=checkbox]):not([type=radio])),select,textarea,[role=combobox],[role=listbox],[contenteditable=true]){background-color:#e4eee9!important;border-color:#708e81!important;color:#193c34!important}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard :is(input,textarea)::placeholder{color:#526e62!important;opacity:1}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard :is(select option,select optgroup){background:#e4eee9;color:#193c34}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard :is(input,select,textarea,[role=combobox],[contenteditable=true]):focus-visible{border-color:#347d68!important;outline:2px solid #347d68;outline-offset:2px}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard :is(input,select,textarea):disabled{background-color:#dce6e0!important;border-color:#a1b8ad!important;color:#5a7065!important}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard :is(input,textarea)[readonly]{background-color:#e0e9e3!important;border-color:#9cb5a9!important;color:#465e52!important}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard input:is([type=checkbox],[type=radio]){appearance:none;width:1em!important;height:1em!important;min-width:1em!important;max-width:1em!important;min-height:1em!important;max-height:1em!important;padding:0!important;border:1px solid #708e81!important;vertical-align:middle;background:#e4eee9!important;box-shadow:none!important;accent-color:#286f5d}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard input[type=checkbox]{border-radius:3px}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard input[type=radio]{border-radius:50%}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard input[type=checkbox]:checked{background:#286f5d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='m3 8 3 3 7-7'/%3E%3C/svg%3E") center/contain no-repeat!important;border-color:#286f5d!important}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard input[type=checkbox]:indeterminate{background:#286f5d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='white' stroke-width='2'%3E%3Cpath d='M3 8h10'/%3E%3C/svg%3E") center/contain no-repeat!important;border-color:#286f5d!important}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard input[type=radio]:checked{background:#286f5d!important;box-shadow:inset 0 0 0 3px #e4eee9!important;border-color:#286f5d!important}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard input:is([type=checkbox],[type=radio]):disabled{opacity:.55;cursor:not-allowed}
+.tms-dashboard[data-dashboard-theme="original-mint"].tms-dashboard.tms-dashboard.tms-dashboard :is(input,select,textarea):is([aria-invalid=true],:user-invalid){border-color:#a92c40!important}
+.tms-dashboard[data-dashboard-theme="original-mint"] input::-webkit-calendar-picker-indicator{filter:none;opacity:.8}
+body:has(.tms-dashboard[data-dashboard-theme="original-mint"]) .app-confirm-dialog textarea{background:#e4eee9!important;border-color:#708e81!important;color:#193c34!important}
+@media (forced-colors:active){.tms-dashboard[data-dashboard-theme="original-mint"] input:is([type=checkbox],[type=radio]){appearance:auto!important}}
+}

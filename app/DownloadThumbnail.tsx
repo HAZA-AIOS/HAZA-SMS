@@ -54,9 +54,9 @@ export default function DownloadThumbnail({id,name,type}:{id:string;name:string;
   if(container.current)observer.observe(container.current);
   return()=>{disposed=true;clearTimeout(timeout);observer.disconnect();render?.cancel();void task?.destroy();worker?.terminate();};
  },[pdf,source,attempt,cacheKey]);
- return <div ref={container} className="download-thumbnail" aria-label={`Preview of ${name}`}>
- {pdf?<><canvas ref={canvas} hidden/>{status==='ready'&&image&&<img src={image} alt={`First page of ${name}`}/>}{status==='loading'&&<span role="status">Loading preview…</span>}{status==='error'&&<div className="download-preview-error"><button type="button" onClick={()=>setAttempt(n=>n+1)}>Retry preview</button><small role="status">Preview unavailable. You can still download the file.</small></div>}</>
- :['image/jpeg','image/png','image/webp','image/gif'].includes(type)?<img src={source} alt={name} loading="lazy"/>
- :<span>{name.split('.').pop()?.slice(0,8).toUpperCase()||'FILE'}</span>}
+ return <div ref={container} className="grid h-[180px] w-full shrink-0 place-items-center overflow-hidden rounded-xl border border-violet-300/25 bg-[#211830] text-2xl font-extrabold text-violet-100 sm:w-40" aria-label={`Preview of ${name}`}>
+ {pdf?<><canvas ref={canvas} hidden/>{status==='ready'&&image&&<img className="h-full w-full object-contain" src={image} alt={`First page of ${name}`}/>}{status==='loading'&&<span className="p-5 text-center text-xs font-medium" role="status">Loading preview…</span>}{status==='error'&&<div className="max-w-full p-2.5 text-center"><button className="cursor-pointer rounded-lg border border-violet-300/40 bg-violet-950/70 p-2.5 text-xs font-semibold text-violet-100" type="button" onClick={()=>setAttempt(n=>n+1)}>Retry preview</button><small className="mt-2 block max-h-[90px] overflow-auto break-words text-[11px] font-normal text-violet-200/80" role="status">Preview unavailable. You can still download the file.</small></div>}</>
+ :['image/jpeg','image/png','image/webp','image/gif'].includes(type)?<img className="h-full w-full object-contain" src={source} alt={name} loading="lazy"/>
+ :<span className="p-5 text-center">{name.split('.').pop()?.slice(0,8).toUpperCase()||'FILE'}</span>}
  </div>;
 }

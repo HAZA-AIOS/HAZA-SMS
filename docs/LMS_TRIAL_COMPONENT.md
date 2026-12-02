@@ -1,0 +1,5 @@
+# Fictional learning trial
+
+Register `app/LearningTrialPanel.tsx` before composition in Learning settings. It is visible to LMS settings administrators; its API additionally requires organization-wide LMS settings, user creation and learning planning/review permissions. Activating creates a dedicated DEMO academic year/class and fictional school records, with no email, WhatsApp, fee, payroll or AI generation side effects. It never changes current academic year or global LMS settings. Every human-readable sample title/name carries DEMO. A separate Create three linked test accounts action creates login credentials and permissions. Existing trial rows and credentials are never reset on replay.
+
+The UI displays generated one-time temporary passwords only immediately after creation. GET never returns passwords. Managed accounts require password change using the existing authentication policy. Use Access Control to reset credentials or deactivate accounts after acceptance. Samples remain labelled and are real persisted application records, so scope reports to the DEMO year/class when reviewing them.

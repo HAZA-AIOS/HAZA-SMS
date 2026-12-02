@@ -46,9 +46,11 @@ export async function GET(request: Request) {
       { error: "The report end date must not be before its start date." },
       { status: 400 },
     );
-  const [campus, payments, expenses] = await Promise.all([
+  const [campus, payments, expenses, income] = await Promise.all([
     env.DB.prepare(
-      "SELECT name,address FROM campuses WHERE id=?1 AND organization_id=?2",
+      // `campuses` has no address column in the deployed schema. Selecting it
+      // makes the entire export query reject with a D1 error before rendering.
+      "SELECT name FROM campuses WHERE id=?1 AND organization_id=?2",
     )
       .bind(campusId, auth.organizationId)
       .first<Record<string, unknown>>(),
@@ -62,23 +64,39 @@ export async function GET(request: Request) {
     )
       .bind(auth.organizationId, campusId, from, to)
       .all<Record<string, unknown>>(),
+    env.DB.prepare(
+      "SELECT i.income_date date,'Other income' type,coalesce(i.reference_number,'') reference,i.received_from party,a.name account,i.payment_method method,i.amount inflow,0 outflow,i.status FROM income_entries i LEFT JOIN financial_accounts a ON a.id=i.financial_account_id WHERE i.organization_id=?1 AND i.campus_id=?2 AND i.status='posted' AND i.income_date BETWEEN ?3 AND ?4 ORDER BY i.income_date",
+    )
+      .bind(auth.organizationId, campusId, from, to)
+      .all<Record<string, unknown>>(),
   ]);
-  const rows = [...payments.results, ...expenses.results].sort((a, b) =>
-      String(a.date).localeCompare(String(b.date)),
-    ),
+  const rows = [
+      ...payments.results,
+      ...income.results,
+      ...expenses.results,
+    ].sort((a, b) => String(a.date).localeCompare(String(b.date))),
     inflow = rows.reduce((sum, row) => sum + Number(row.inflow || 0), 0),
     outflow = rows.reduce((sum, row) => sum + Number(row.outflow || 0), 0);
-  await env.DB.prepare(
-    "INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome,metadata_json) VALUES (?1,?2,?3,?4,'finance.report.export','financial_report',?5,'success',?6)",
-  )
-    .bind(
-      crypto.randomUUID(),
-      auth.organizationId,
-      campusId,
-      `${from}:${to}`,
-      JSON.stringify({ format, rows: rows.length }),
+  try {
+    await env.DB.prepare(
+      "INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome,metadata_json) VALUES (?1,?2,?3,?4,'finance.report.export','financial_report',?5,'success',?6)",
     )
-    .run();
+      .bind(
+        crypto.randomUUID(),
+        auth.organizationId,
+        campusId,
+        auth.userId,
+        `${from}:${to}`,
+        JSON.stringify({ format, rows: rows.length }),
+      )
+      .run();
+  } catch (error) {
+    console.error(
+      "Financial report audit write failed:",
+      error instanceof Error ? error.message : String(error),
+    );
+    throw error;
+  }
   if (format === "csv") {
     const header = [
         "Date",
@@ -121,7 +139,7 @@ export async function GET(request: Request) {
     )
     .join("");
   return new Response(
-    `<!doctype html><html><head><meta charset="utf-8"><title>Financial Report</title><style>body{font:14px Inter,Arial;color:#172b3c;margin:32px}header{display:flex;justify-content:space-between;border-bottom:3px solid #e4b848;padding-bottom:16px}h1{margin:0}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0}.summary div{padding:16px;background:#f4f7fb;border-radius:10px}.summary b{display:block;font-size:20px;margin-top:5px}table{width:100%;border-collapse:collapse}th,td{padding:9px;border-bottom:1px solid #dce5ec;text-align:left}th{background:#081f34;color:white}@media print{button{display:none}body{margin:12mm}}</style></head><body><header><div><h1>${esc(auth.schoolName)}</h1><p>${esc(campus?.name)} · ${esc(campus?.address || "")}</p></div><div><b>Financial Report</b><p>${esc(from)} to ${esc(to)}</p></div></header><div class="summary"><div>Total inflow<b>PKR ${inflow.toLocaleString()}</b></div><div>Total outflow<b>PKR ${outflow.toLocaleString()}</b></div><div>Net cash<b>PKR ${(inflow - outflow).toLocaleString()}</b></div></div><button onclick="print()">Print report</button><table><thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>Party</th><th>Account</th><th>Method</th><th>Inflow</th><th>Outflow</th></tr></thead><tbody>${table}</tbody></table></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8"><title>Financial Report</title><style>body{font:14px Inter,Arial;color:#172b3c;margin:32px}header{display:flex;justify-content:space-between;border-bottom:3px solid #e4b848;padding-bottom:16px}h1{margin:0}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0}.summary div{padding:16px;background:#f4f7fb;border-radius:10px}.summary b{display:block;font-size:20px;margin-top:5px}table{width:100%;border-collapse:collapse}th,td{padding:9px;border-bottom:1px solid #dce5ec;text-align:left}th{background:#081f34;color:white}@media print{button{display:none}body{margin:12mm}}</style></head><body><header><div><h1>${esc(auth.schoolName)}</h1><p>${esc(campus?.name)}</p></div><div><b>Financial Report</b><p>${esc(from)} to ${esc(to)}</p></div></header><div class="summary"><div>Total inflow<b>PKR ${inflow.toLocaleString()}</b></div><div>Total outflow<b>PKR ${outflow.toLocaleString()}</b></div><div>Net cash<b>PKR ${(inflow - outflow).toLocaleString()}</b></div></div><button onclick="print()">Print report</button><table><thead><tr><th>Date</th><th>Type</th><th>Reference</th><th>Party</th><th>Account</th><th>Method</th><th>Inflow</th><th>Outflow</th></tr></thead><tbody>${table}</tbody></table></body></html>`,
     {
       headers: {
         "content-type": "text/html; charset=utf-8",

@@ -1,2 +1,2 @@
-first_name,last_name,gender,date_of_birth,campus_code,academic_year,class_code,section_code,roll_number,phone,address_line1,city,admitted_on
-Sample,Student,female,2020-03-15,REPLACE_CAMPUS_CODE,,,,,03001234567,Example address,Vehari,2026-09-10
+Admission No,Admission Date,Batch Title,Student Name,Father- Name,Student CNIC,Father- CNIC,Father- Contact No,Mother- Occupation,Address,Per Month Fee,Balance Due
+TMS-0001,2026-04-01,Starters,Ayesha Khan,Muhammad Khan,12345-1234567-8,35202-1234567-1,03001111111,Teacher,"House 1, Main Road, Vehari",2000,0

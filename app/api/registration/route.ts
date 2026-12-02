@@ -54,7 +54,7 @@ export async function POST(request:Request){
     env.DB.prepare("INSERT OR IGNORE INTO user_identities (id,user_id,provider,provider_subject) VALUES (?1,?2,'chatgpt',?3)").bind(identityId,userId,email),
     env.DB.prepare("INSERT INTO organizations (id,name,slug,abbreviation,institution_type,status,owner_user_id) VALUES (?1,?2,?3,?4,?5,'active',?6)").bind(organizationId,schoolName,slug,abbreviation,institutionType,userId),
     env.DB.prepare("INSERT INTO campuses (id,organization_id,name,code,abbreviation,is_main,status) VALUES (?1,?2,?3,'MAIN',?4,1,'active')").bind(campusId,organizationId,campusName,abbreviation),
-    env.DB.prepare("INSERT INTO organization_settings (organization_id,address,email,phone,timezone,currency) VALUES (?1,?2,?3,?4,?5,?6)").bind(organizationId,address,email,phone,timezone,currency),
+    env.DB.prepare("INSERT INTO organization_settings (organization_id,address,email,phone,timezone,currency,student_number_pattern) VALUES (?1,?2,?3,?4,?5,?6,'{school}-{seq}')").bind(organizationId,address,email,phone,timezone,currency),
     env.DB.prepare("INSERT INTO campus_settings (campus_id) VALUES (?1)").bind(campusId),
     env.DB.prepare("INSERT INTO organization_memberships (id,organization_id,user_id,status,joined_at) VALUES (?1,?2,?3,'active',unixepoch()*1000)").bind(membershipId,organizationId,userId),
     env.DB.prepare("INSERT INTO campus_memberships (membership_id,campus_id) VALUES (?1,?2)").bind(membershipId,campusId),

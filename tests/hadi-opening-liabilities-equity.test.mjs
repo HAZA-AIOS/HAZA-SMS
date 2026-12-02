@@ -1,0 +1,37 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync,readdirSync} from "node:fs";
+import {DatabaseSync} from "node:sqlite";
+import ts from "typescript";
+const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+const mod=(p,modules)=>{let e={};new Function("require","exports",ts.transpile(read(p),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(n=>modules[n]??{},e);return e;};
+test("historical credit is noncash, idempotent, scoped; opening equity leaves income and expenses alone",async()=>{
+ const sql=new DatabaseSync(":memory:");
+ for(const f of readdirSync(new URL("../drizzle",import.meta.url)).filter(f=>/^\d{4}_.+\.sql$/.test(f)).sort())sql.exec(read("drizzle/"+f));
+ sql.exec(`PRAGMA foreign_keys=OFF;INSERT INTO students(id,organization_id,home_campus_id,admission_number,first_name,opening_balance_due) VALUES('s','o','h','TMSH-HADI-1','Student',0);
+ INSERT INTO enrollments(id,organization_id,campus_id,student_id,academic_year_id,class_id,status) VALUES('e','o','h','s','y','c','active');`);
+ const db={prepare(q){let args=[];const go=m=>{let vs=[];const s=q.replace(/\?(\d+)/g,(_,i)=>(vs.push(args[+i-1]),"?"));return sql.prepare(s)[m](...vs);};return {bind(...v){args=v;return this;},first:async()=>go("get"),run:async()=>({meta:{changes:go("run").changes}})};},async batch(items){sql.exec("BEGIN");try{const r=[];for(const it of items)r.push(await it.run());sql.exec("COMMIT");return r;}catch(e){sql.exec("ROLLBACK");throw e;}}};
+ const auth={organizationWide:true,activeCampusId:"h",organizationId:"o",userId:"u",permissions:new Set(["fees.collect","settings.edit","finance.accounts"])};
+ const worker={"cloudflare:workers":{env:{DB:db}}},security={requireSameOrigin:()=>null,enforceRateLimit:async()=>true,safeMetadata:JSON.stringify},authorization={authorize:async()=>auth,requireCampusAccess:async()=>null};
+ const schema=mod("lib/finance-opening-income.ts",worker);await schema.ensureFinanceOpeningIncomeSchema();
+ sql.exec(`INSERT INTO finance_opening_income(id,organization_id,campus_id,amount,expense_adjustment_signed,cutoff_date,created_by,updated_by)
+ VALUES('hd','o','h',360000,220000,'2026-12-02','u','u'),('md','o','m',710000,-17000,'2026-11-27','u','u');`);
+ const fees=mod("app/api/fees/enhancements/route.ts",{...worker,"../../../../lib/security":security,"../../../../lib/authorization":authorization});
+ const equity=mod("app/api/finance/opening-equity/route.ts",{...worker,"../../../../lib/security":security,"../../../../lib/authorization":authorization,"../../../../lib/finance-opening-income":schema});
+ const req=(method,body)=>method(new Request("https://school.test",{method:"POST",body:JSON.stringify(body)}));
+ const credit={action:"import_opening_credit",campusId:"h",studentId:"s",transactionDate:"2026-12-02",referenceNumber:"GLO-HADI-CREDIT-1",amount:1000};
+ assert.equal((await req(fees.POST,{...credit,campusId:"m"})).status,403);
+ assert.equal((await req(fees.POST,credit)).status,200);
+ assert.equal((await req(fees.POST,credit)).status,409);
+ assert.equal((await req(fees.POST,{...credit,referenceNumber:"GLO-HADI-CREDIT-2"})).status,409);
+ const posted=sql.prepare("SELECT amount,financial_account_id,payment_method FROM student_fee_credit_transactions").get();
+ assert.deepEqual({...posted},{amount:1000,financial_account_id:null,payment_method:null});
+ const value={campusId:"h",cutoffDate:"2026-12-02",startingBalanceEquity:17500,retainedEarnings:95000};
+ assert.equal((await req(equity.POST,{...value,cutoffDate:"2026-12-01"})).status,409);
+ assert.equal((await req(equity.POST,value)).status,200);
+ const t=sql.prepare("SELECT amount,expense_adjustment_signed,starting_balance_equity,retained_earnings FROM finance_opening_income WHERE campus_id='h'").get();
+ assert.deepEqual({...t},{amount:360000,expense_adjustment_signed:220000,starting_balance_equity:17500,retained_earnings:95000});
+ assert.equal(sql.prepare("SELECT starting_balance_equity FROM finance_opening_income WHERE campus_id='m'").get().starting_balance_equity,null);
+ assert.equal(sql.prepare("SELECT count(*) n FROM audit_logs WHERE action IN ('fee.credit.opening','finance.opening_equity.set')").get().n,2);
+ sql.close();
+});

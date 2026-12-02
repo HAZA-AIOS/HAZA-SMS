@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { env } from "cloudflare:workers";
-import { getChatGPTUser } from "../../../chatgpt-auth";
+import { getApplicationIdentity } from "../../../../lib/managed-auth";
 import { authorize, getOrganizationChoices } from "../../../../lib/authorization";
 import { requireSameOrigin } from "../../../../lib/security";
 
@@ -15,11 +15,12 @@ export async function GET(){
 
 export async function POST(request:Request){
   const origin=requireSameOrigin(request);if(origin)return origin;
-  const identity=await getChatGPTUser();if(!identity)return Response.json({error:"Sign in is required."},{status:401});
+  const identity=await getApplicationIdentity();if(!identity)return Response.json({error:"Sign in is required."},{status:401});
   const body=await request.json().catch(()=>null) as Record<string,unknown>|null;
   const organizationId=clean(body?.organizationId),campusId=clean(body?.campusId);
   const choices=await getOrganizationChoices();
   if(organizationId){
+    if(identity.provider==="managed"&&organizationId!==identity.organizationId)return Response.json({error:"A school-managed account cannot switch schools."},{status:403});
     if(!choices.some(choice=>choice.organizationId===organizationId))return Response.json({error:"School access denied."},{status:403});
     const jar=await cookies();jar.set("sms_active_organization",organizationId,{httpOnly:true,sameSite:"strict",secure:true,path:"/",maxAge:60*60*24*30});jar.set("sms_active_campus","",{httpOnly:true,sameSite:"strict",secure:true,path:"/",maxAge:0});
     return Response.json({ok:true});

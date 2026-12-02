@@ -26,12 +26,12 @@ export async function GET(request: Request) {
     curriculumCoverage,
   ] = await Promise.all([
     env.DB.prepare(
-      `SELECT a.id,a.staff_id,a.weekly_periods,a.is_primary,s.employee_number,s.first_name,s.last_name,s.designation,sub.name subject_name,sub.code subject_code,sub.color,cl.name class_name,se.name section_name,c.name campus_name,y.name academic_year_name FROM teacher_subject_assignments a JOIN staff s ON s.id=a.staff_id JOIN subjects sub ON sub.id=a.subject_id JOIN classes cl ON cl.id=a.class_id LEFT JOIN sections se ON se.id=a.section_id JOIN campuses c ON c.id=a.campus_id JOIN academic_years y ON y.id=a.academic_year_id WHERE a.organization_id=?1 AND a.status='active' AND (?2='' OR a.academic_year_id=?2) AND (?3='' OR a.campus_id=?3) ORDER BY s.first_name,cl.sort_order,sub.name`,
+      `SELECT a.id,a.staff_id,a.subject_id,a.class_id,a.section_id,a.campus_id,a.academic_year_id,a.weekly_periods,a.is_primary,s.employee_number,s.first_name,s.last_name,s.designation,sub.name subject_name,sub.code subject_code,sub.color,cl.name class_name,se.name section_name,c.name campus_name,y.name academic_year_name FROM teacher_subject_assignments a JOIN staff s ON s.id=a.staff_id JOIN subjects sub ON sub.id=a.subject_id JOIN classes cl ON cl.id=a.class_id LEFT JOIN sections se ON se.id=a.section_id JOIN campuses c ON c.id=a.campus_id JOIN academic_years y ON y.id=a.academic_year_id WHERE a.organization_id=?1 AND a.status='active' AND (?2='' OR a.academic_year_id=?2) AND (?3='' OR a.campus_id=?3) ORDER BY s.first_name,cl.sort_order,sub.name`,
     )
       .bind(auth.organizationId, yearId, campusId)
       .all(),
     env.DB.prepare(
-      `SELECT a.id,a.staff_id,s.employee_number,s.first_name,s.last_name,cl.name class_name,se.name section_name,c.name campus_name,y.name academic_year_name,a.notes FROM class_teacher_assignments a JOIN staff s ON s.id=a.staff_id JOIN classes cl ON cl.id=a.class_id LEFT JOIN sections se ON se.id=a.section_id JOIN campuses c ON c.id=a.campus_id JOIN academic_years y ON y.id=a.academic_year_id WHERE a.organization_id=?1 AND a.status='active' AND (?2='' OR a.academic_year_id=?2) AND (?3='' OR a.campus_id=?3) ORDER BY c.name,cl.sort_order,se.name`,
+      `SELECT a.id,a.staff_id,a.class_id,a.section_id,a.campus_id,a.academic_year_id,s.employee_number,s.first_name,s.last_name,cl.name class_name,se.name section_name,c.name campus_name,y.name academic_year_name,a.notes FROM class_teacher_assignments a JOIN staff s ON s.id=a.staff_id JOIN classes cl ON cl.id=a.class_id LEFT JOIN sections se ON se.id=a.section_id JOIN campuses c ON c.id=a.campus_id JOIN academic_years y ON y.id=a.academic_year_id WHERE a.organization_id=?1 AND a.status='active' AND (?2='' OR a.academic_year_id=?2) AND (?3='' OR a.campus_id=?3) ORDER BY c.name,cl.sort_order,se.name`,
     )
       .bind(auth.organizationId, yearId, campusId)
       .all(),
@@ -46,12 +46,12 @@ export async function GET(request: Request) {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT id,name,code,campus_id FROM classes WHERE organization_id=?1 AND status='active' ORDER BY sort_order,name",
+      "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.code,cl.campus_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' ORDER BY g.sort_order,cl.sort_order,cl.name",
     )
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT id,name,class_id,campus_id FROM sections WHERE organization_id=?1 AND status='active' ORDER BY name",
+      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id,se.campus_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.status='active' ORDER BY g.sort_order,cl.sort_order,se.name",
     )
       .bind(auth.organizationId)
       .all(),
@@ -346,11 +346,18 @@ export async function POST(request: Request) {
         ),
       ]);
       return Response.json({ ok: true, id });
-    } catch {
+    } catch (error) {
+      console.error("class_teacher_assignment_failed", {
+        academicYearId,
+        campusId,
+        classId,
+        sectionId: sectionId || null,
+        error: error instanceof Error ? error.message : "unknown",
+      });
       return Response.json(
         {
           error:
-            "This class or section already has a class teacher for the selected year.",
+            "This class or section already has a class teacher for the selected year, or the selected teacher is not available for this campus.",
         },
         { status: 409 },
       );
@@ -360,6 +367,58 @@ export async function POST(request: Request) {
     { error: "Select a valid assignment action." },
     { status: 400 },
   );
+}
+export async function PATCH(request: Request) {
+  const origin = requireSameOrigin(request);
+  if (origin) return origin;
+  const auth = await authorize("teacher_assignments.manage");
+  if (!auth)
+    return Response.json({ error: "Permission denied." }, { status: 403 });
+  const b = (await request.json().catch(() => null)) as Record<string, unknown> | null,
+    id = clean(b?.id),
+    action = clean(b?.action, 30),
+    table = action === "assign_subject" ? "teacher_subject_assignments" : action === "assign_class_teacher" ? "class_teacher_assignments" : "";
+  if (!id || !table)
+    return Response.json({ error: "Select a valid assignment to edit." }, { status: 400 });
+  const current = await env.DB.prepare(`SELECT id FROM ${table} WHERE id=?1 AND organization_id=?2 AND status='active'`).bind(id, auth.organizationId).first();
+  if (!current)
+    return Response.json({ error: "Assignment not found." }, { status: 404 });
+  const staffId = clean(b?.staffId), academicYearId = clean(b?.academicYearId), campusId = clean(b?.campusId), classId = clean(b?.classId), sectionId = clean(b?.sectionId);
+  const [staff, academicYear, schoolClass] = await Promise.all([
+    env.DB.prepare("SELECT id FROM staff WHERE id=?1 AND organization_id=?2 AND campus_id=?3 AND status='active' AND staff_category IN ('teaching','management')").bind(staffId, auth.organizationId, campusId).first(),
+    env.DB.prepare("SELECT id FROM academic_years WHERE id=?1 AND organization_id=?2").bind(academicYearId, auth.organizationId).first(),
+    env.DB.prepare("SELECT id FROM classes WHERE id=?1 AND organization_id=?2 AND (campus_id IS NULL OR campus_id=?3) AND status='active'").bind(classId, auth.organizationId, campusId).first(),
+  ]);
+  if (!staff || !academicYear || !schoolClass)
+    return Response.json({ error: "Select a valid teacher, campus, academic year and class." }, { status: 400 });
+  if (sectionId && !(await env.DB.prepare("SELECT id FROM sections WHERE id=?1 AND organization_id=?2 AND campus_id=?3 AND class_id=?4 AND status='active'").bind(sectionId, auth.organizationId, campusId, classId).first()))
+    return Response.json({ error: "Section does not belong to the selected class." }, { status: 400 });
+  if (action === "assign_subject") {
+    const subjectId = clean(b?.subjectId), periods = Number(b?.weeklyPeriods);
+    if (!Number.isInteger(periods) || periods < 1 || periods > 30)
+      return Response.json({ error: "Weekly periods must be between 1 and 30." }, { status: 400 });
+    const [subject, duplicate] = await Promise.all([
+      env.DB.prepare("SELECT id FROM subjects WHERE id=?1 AND organization_id=?2 AND (campus_id IS NULL OR campus_id=?3) AND status='active'").bind(subjectId, auth.organizationId, campusId).first(),
+      env.DB.prepare("SELECT id FROM teacher_subject_assignments WHERE organization_id=?1 AND academic_year_id=?2 AND staff_id=?3 AND subject_id=?4 AND class_id=?5 AND coalesce(section_id,'')=?6 AND status='active' AND id!=?7").bind(auth.organizationId, academicYearId, staffId, subjectId, classId, sectionId, id).first(),
+    ]);
+    if (!subject) return Response.json({ error: "Select a valid subject." }, { status: 400 });
+    if (duplicate) return Response.json({ error: "This teacher already has the same subject assignment." }, { status: 409 });
+    await env.DB.batch([
+      env.DB.prepare("UPDATE teacher_subject_assignments SET academic_year_id=?1,campus_id=?2,staff_id=?3,subject_id=?4,class_id=?5,section_id=?6,weekly_periods=?7,is_primary=?8,updated_at=unixepoch()*1000 WHERE id=?9 AND organization_id=?10").bind(academicYearId, campusId, staffId, subjectId, classId, sectionId || null, periods, b?.isPrimary ? 1 : 0, id, auth.organizationId),
+      env.DB.prepare("INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome,metadata_json) VALUES (?1,?2,?3,?4,'teacher.subject.update','teacher_assignment',?5,'success',?6)").bind(crypto.randomUUID(), auth.organizationId, campusId, auth.userId, id, safeMetadata({ staffId, subjectId, classId, sectionId, academicYearId })),
+    ]);
+    return Response.json({ ok: true, id });
+  }
+  try {
+    const scopeKey = `${campusId}:${classId}:${sectionId || "all"}`;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE class_teacher_assignments SET academic_year_id=?1,campus_id=?2,staff_id=?3,class_id=?4,section_id=?5,scope_key=?6,notes=?7,updated_at=unixepoch()*1000 WHERE id=?8 AND organization_id=?9").bind(academicYearId, campusId, staffId, classId, sectionId || null, scopeKey, clean(b?.notes, 400) || null, id, auth.organizationId),
+      env.DB.prepare("INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome,metadata_json) VALUES (?1,?2,?3,?4,'teacher.class.update','class_teacher_assignment',?5,'success',?6)").bind(crypto.randomUUID(), auth.organizationId, campusId, auth.userId, id, safeMetadata({ staffId, classId, sectionId, academicYearId })),
+    ]);
+    return Response.json({ ok: true, id });
+  } catch {
+    return Response.json({ error: "This class or section already has an incharge for the selected academic year." }, { status: 409 });
+  }
 }
 export async function DELETE(request: Request) {
   const origin = requireSameOrigin(request);

@@ -4,14 +4,14 @@ import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("the branded sign-in gateway uses email identity and the original school logo", async () => {
+test("the branded sign-in gateway supports managed and verified-email identity", async () => {
   const login = await read("app/login/page.tsx");
   const shell = await read("app/AuthVisualShell.tsx");
   const home = await read("app/page.tsx");
   assert.match(shell, /tms-original-logo-transparent\.png/);
-  assert.match(login, /Continue with email/);
-  assert.match(login, /No separate dashboard password/);
-  assert.doesNotMatch(login, /type=["']password["']/);
+  assert.match(login, /Continue with verified email/);
+  assert.match(login, /ManagedLoginForm/);
+  assert.match(login, /verified email/);
   assert.match(home, /signInPath="\/login"/);
   assert.match(home, /redirect\("\/login"\)/);
 });
@@ -21,9 +21,13 @@ test("dashboard navigation is filtered to server-authorized modules", async () =
   const access = await read("app/AccessControlPanel.tsx");
   assert.match(dashboard, /const availableViews = new Set/);
   assert.match(dashboard, /const visibleNavigation = navigation\.filter/);
-  assert.match(dashboard, /visibleNavigation\.map/);
-  assert.match(access, /Invite the user with their exact email address and assign a role/);
-  assert.match(access, /does not create, display or store separate dashboard passwords/);
+  assert.match(dashboard, /visibleNavigation\.filter/);
+  assert.match(dashboard, /if \(!items.length\) return null/);
+  assert.doesNotMatch(dashboard, /\["📚", "Classes"\]/);
+  assert.doesNotMatch(dashboard, /activeView === "Classes"/);
+  assert.match(access, /Create school account/);
+  assert.match(access, /Starter passwords must be changed at first sign-in/);
+  assert.match(access, /Invite by verified email/);
 });
 
 test("all authentication and onboarding screens share the approved purple visual shell", async () => {

@@ -20,19 +20,19 @@ export async function GET() {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      `SELECT r.*,s.employee_number,s.first_name,s.last_name,t.name leave_type_name,t.code leave_type_code,c.name campus_name FROM staff_leave_requests r JOIN staff s ON s.id=r.staff_id JOIN leave_types t ON t.id=r.leave_type_id JOIN campuses c ON c.id=r.campus_id WHERE r.organization_id=?1 ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 100`,
+      `SELECT r.*,s.employee_number,s.first_name,s.last_name,t.name leave_type_name,t.code leave_type_code,c.name campus_name FROM staff_leave_requests r JOIN staff s ON s.id=r.staff_id JOIN leave_types t ON t.id=r.leave_type_id JOIN campuses c ON c.id=r.campus_id WHERE r.organization_id=?1 AND (?2='' OR r.staff_id=?2) ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 100`,
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, auth.linkedStaffId || "")
       .all(),
     env.DB.prepare(
-      `SELECT b.*,s.employee_number,s.first_name,s.last_name,t.name leave_type_name,t.code leave_type_code,(b.allocated_days+b.carried_forward_days-b.used_days) remaining_days FROM staff_leave_balances b JOIN staff s ON s.id=b.staff_id JOIN leave_types t ON t.id=b.leave_type_id WHERE b.organization_id=?1 ORDER BY s.first_name,t.name`,
+      `SELECT b.*,s.employee_number,s.first_name,s.last_name,t.name leave_type_name,t.code leave_type_code,(b.allocated_days+b.carried_forward_days-b.used_days) remaining_days FROM staff_leave_balances b JOIN staff s ON s.id=b.staff_id JOIN leave_types t ON t.id=b.leave_type_id WHERE b.organization_id=?1 AND (?2='' OR b.staff_id=?2) ORDER BY s.first_name,t.name`,
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, auth.linkedStaffId || "")
       .all(),
     env.DB.prepare(
-      "SELECT id,employee_number,first_name,last_name,campus_id FROM staff WHERE organization_id=?1 AND status='active' ORDER BY first_name,last_name",
+      "SELECT id,employee_number,first_name,last_name,campus_id FROM staff WHERE organization_id=?1 AND status='active' AND (?2='' OR id=?2) ORDER BY first_name,last_name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, auth.linkedStaffId || "")
       .all(),
     env.DB.prepare(
       "SELECT id,name,is_current FROM academic_years WHERE organization_id=?1 AND status!='archived' ORDER BY starts_on DESC",
@@ -102,16 +102,24 @@ export async function POST(request: Request) {
   const auth = await authorize("staff_leave.request");
   if (!auth)
     return Response.json({ error: "Permission denied." }, { status: 403 });
-  const staffId = clean(b?.staffId, 80),
-    typeId = clean(b?.leaveTypeId, 80),
-    yearId = clean(b?.academicYearId, 80),
+  const personal = !!auth.personalStaff || !!auth.linkedStaffId;
+  if (personal && b?.staffId && clean(b.staffId,80) !== auth.linkedStaffId)
+    return Response.json({error:"You can request leave only for your linked staff profile."},{status:403});
+  const defaultType = personal ? await env.DB.prepare("SELECT id FROM leave_types WHERE organization_id=?1 AND status='active' AND (lower(code) IN ('cl','casual','general') OR lower(name) IN ('casual leave','general leave')) ORDER BY name LIMIT 1").bind(auth.organizationId).first<{id:string}>() : null;
+  const currentYear = personal ? await env.DB.prepare("SELECT id FROM academic_years WHERE organization_id=?1 AND is_current=1 AND status!='archived' ORDER BY starts_on DESC LIMIT 1").bind(auth.organizationId).first<{id:string}>() : null;
+  const staffId = personal ? auth.linkedStaffId || "" : clean(b?.staffId, 80),
+    typeId = personal ? defaultType?.id || "" : clean(b?.leaveTypeId, 80),
+    yearId = personal ? currentYear?.id || "" : clean(b?.academicYearId, 80),
     starts = clean(b?.startsOn, 10),
     ends = clean(b?.endsOn, 10),
     reason = clean(b?.reason),
     total = days(starts, ends);
+  if (auth.linkedStaffId && staffId !== auth.linkedStaffId)
+    return Response.json({ error: "You can request leave only for your linked staff profile." }, { status: 403 });
   if (
     !date.test(starts) ||
     !date.test(ends) ||
+    !Number.isFinite(total) ||
     total < 1 ||
     total > 365 ||
     !reason
@@ -142,6 +150,7 @@ export async function POST(request: Request) {
       .bind(auth.organizationId, staffId, ends, starts)
       .first(),
   ]);
+  if (personal && (!type || !year)) return Response.json({error:"The school office needs to configure the current academic year and leave policy before you can apply."},{status:409});
   if (!staff || !type || !year)
     return Response.json(
       { error: "Choose valid staff, leave type and academic year." },

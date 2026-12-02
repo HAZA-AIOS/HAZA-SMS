@@ -1,0 +1,4 @@
+'use client';
+import {lazy,Suspense,useState} from 'react';
+const Dialog=lazy(()=>import('./LessonPlanPrintDialog'));
+export default function LessonPlanPrintLauncher({compact=false}:{compact?:boolean}){const[open,setOpen]=useState(false);return <><button type="button" aria-label="Print lesson plans" title="Print weekly, monthly or complete unit lesson plans" onClick={()=>setOpen(true)} className={compact?'grid h-10 w-10 place-items-center rounded-xl border border-white/10 bg-white/5':'lesson-print-open'}><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/><circle cx="18" cy="12" r=".5"/></svg>{!compact&&' Print lesson plans'}</button>{open&&<Suspense fallback={<span role="status">Opening print tools…</span>}><Dialog onClose={()=>setOpen(false)}/></Suspense>}</>}

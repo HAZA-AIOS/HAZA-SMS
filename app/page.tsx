@@ -1,7 +1,9 @@
+import { loadStudentPersonalProfile } from "../lib/student-personal-profile";
 import { env } from "cloudflare:workers";
 import { redirect } from "next/navigation";
-import { getChatGPTUser } from "./chatgpt-auth";
+import { getApplicationIdentity } from "../lib/managed-auth";
 import DashboardShell from "./DashboardShell";
+import {isDashboardTheme} from "../lib/dashboard-theme";
 import PublicLandingPage from "./PublicLandingPage";
 import SchoolSelectionPanel from "./SchoolSelectionPanel";
 import type { AccessData } from "./AccessControlPanel";
@@ -32,6 +34,7 @@ import {
   ensurePortalAccess,
   ensureOperationsAccess,
   ensureAnalyticsAccess,
+  ensureReportsAccess,
   ensureFeeAccess,
 } from "../lib/authorization";
 import { organizationAllowsDashboard } from "../lib/subscriptions";
@@ -39,38 +42,148 @@ import { organizationAllowsDashboard } from "../lib/subscriptions";
 export const dynamic = "force-dynamic";
 
 type PublicLandingData = {
-  downloads: Array<{ id:string; title:string; description:string|null; original_name:string; category:string; content_type:string; size_bytes:number; campus_name:string|null; published_at:number|null }>;
-  newsEvents: Array<{ id:string; kind:string; title:string; summary:string; event_starts_at:number|null; location:string|null; campus_name:string|null; published_at:number|null }>;
+  teamMembers: Array<{
+    id: string;
+    name: string;
+    public_role: string;
+    biography: string;
+    group_name: string;
+    campus_name: string | null;
+    image_path: string | null;
+    photo_asset_id: string | null;
+    display_order: number;
+  }>;
+  downloads: Array<{
+    id: string;
+    title: string;
+    description: string | null;
+    original_name: string;
+    category: string;
+    content_type: string;
+    size_bytes: number;
+    campus_name: string | null;
+    published_at: number | null;
+  }>;
+  newsEvents: Array<{
+    id: string;
+    kind: string;
+    title: string;
+    summary: string;
+    event_starts_at: number | null;
+    location: string | null;
+    campus_name: string | null;
+    published_at: number | null;
+  }>;
 };
 
 async function loadPublicLandingData(): Promise<PublicLandingData> {
-  const organization = await env.DB.prepare("SELECT id FROM organizations WHERE status='active' ORDER BY created_at LIMIT 1").first<{id:string}>();
-  if (!organization) return { downloads: [], newsEvents: [] };
-  const [downloads, newsEvents] = await Promise.all([
-    env.DB.prepare("SELECT d.id,d.title,d.description,d.category,a.content_type,d.published_at,a.original_name,a.size_bytes,c.name campus_name FROM public_downloads d JOIN storage_assets a ON a.id=d.asset_id LEFT JOIN campuses c ON c.id=d.campus_id WHERE d.organization_id=?1 AND d.status='published' ORDER BY d.published_at DESC LIMIT 200").bind(organization.id).all<PublicLandingData["downloads"][number]>(),
-    env.DB.prepare("SELECT n.id,n.kind,n.title,n.summary,n.event_starts_at,n.location,n.published_at,c.name campus_name FROM public_news_events n LEFT JOIN campuses c ON c.id=n.campus_id WHERE n.organization_id=?1 AND n.status='published' ORDER BY CASE WHEN n.kind='event' AND n.event_starts_at>=?2 THEN 0 ELSE 1 END,COALESCE(n.event_starts_at,n.published_at) DESC LIMIT 200").bind(organization.id,Date.now()).all<PublicLandingData["newsEvents"][number]>(),
+  const organization = await env.DB.prepare(
+    "SELECT id FROM organizations WHERE status='active' ORDER BY created_at LIMIT 1",
+  ).first<{ id: string }>();
+  if (!organization) return { downloads: [], newsEvents: [], teamMembers: [] };
+  const [downloads, newsEvents, teamMembers] = await Promise.all([
+    env.DB.prepare(
+      "SELECT d.id,d.title,d.description,d.category,a.content_type,d.published_at,a.original_name,a.size_bytes,c.name campus_name FROM public_downloads d JOIN storage_assets a ON a.id=d.asset_id LEFT JOIN campuses c ON c.id=d.campus_id WHERE d.organization_id=?1 AND d.status='published' ORDER BY d.published_at DESC LIMIT 200",
+    )
+      .bind(organization.id)
+      .all<PublicLandingData["downloads"][number]>(),
+    env.DB.prepare(
+      "SELECT n.id,n.kind,n.title,n.summary,n.event_starts_at,n.location,n.published_at,c.name campus_name FROM public_news_events n LEFT JOIN campuses c ON c.id=n.campus_id WHERE n.organization_id=?1 AND n.status='published' ORDER BY CASE WHEN n.kind='event' AND n.event_starts_at>=?2 THEN 0 ELSE 1 END,COALESCE(n.event_starts_at,n.published_at) DESC LIMIT 200",
+    )
+      .bind(organization.id, Date.now())
+      .all<PublicLandingData["newsEvents"][number]>(),
+    env.DB.prepare(
+      "SELECT p.id,s.first_name||' '||coalesce(s.last_name,'') name,p.public_role,p.biography,p.group_name,c.name campus_name,p.image_path,s.photo_asset_id,p.display_order FROM public_team_members p JOIN staff s ON s.id=p.staff_id LEFT JOIN campuses c ON c.id=s.campus_id WHERE p.organization_id=?1 AND p.status='published' AND s.status='active' ORDER BY CASE p.group_name WHEN 'Management Team' THEN 1 WHEN 'Administration Team' THEN 2 WHEN 'Teaching Team' THEN 3 ELSE 4 END,p.display_order,name",
+    )
+      .bind(organization.id)
+      .all<PublicLandingData["teamMembers"][number]>(),
   ]);
-  return { downloads: downloads.results, newsEvents: newsEvents.results };
+  return {
+    downloads: downloads.results,
+    newsEvents: newsEvents.results,
+    teamMembers: teamMembers.results,
+  };
 }
 
-async function loadPublicContentData(organizationId:string): Promise<PublicContentData> {
-  const [campuses, downloads, newsEvents] = await Promise.all([
-    env.DB.prepare("SELECT id,name FROM campuses WHERE organization_id=?1 AND status='active' ORDER BY is_main DESC,name").bind(organizationId).all<PublicContentData["campuses"][number]>(),
-    env.DB.prepare("SELECT d.id,d.title,d.description,d.category,a.content_type,d.status,a.original_name,a.size_bytes,c.name campus_name FROM public_downloads d JOIN storage_assets a ON a.id=d.asset_id LEFT JOIN campuses c ON c.id=d.campus_id WHERE d.organization_id=?1 ORDER BY d.published_at DESC,d.created_at DESC").bind(organizationId).all<PublicContentData["downloads"][number]>(),
-    env.DB.prepare("SELECT n.id,n.campus_id,n.kind,n.title,n.summary,n.event_starts_at,n.location,n.status,c.name campus_name FROM public_news_events n LEFT JOIN campuses c ON c.id=n.campus_id WHERE n.organization_id=?1 ORDER BY COALESCE(n.event_starts_at,n.published_at) DESC").bind(organizationId).all<PublicContentData["newsEvents"][number]>(),
-  ]);
-  return { campuses: campuses.results, downloads: downloads.results, newsEvents: newsEvents.results, canManage: true };
+async function loadPublicContentData(
+  organizationId: string,
+): Promise<PublicContentData> {
+  const [campuses, downloads, newsEvents, teamMembers, staff] =
+    await Promise.all([
+      env.DB.prepare(
+        "SELECT id,name FROM campuses WHERE organization_id=?1 AND status='active' ORDER BY is_main DESC,name",
+      )
+        .bind(organizationId)
+        .all<PublicContentData["campuses"][number]>(),
+      env.DB.prepare(
+        "SELECT d.id,d.title,d.description,d.category,a.content_type,d.status,a.original_name,a.size_bytes,c.name campus_name FROM public_downloads d JOIN storage_assets a ON a.id=d.asset_id LEFT JOIN campuses c ON c.id=d.campus_id WHERE d.organization_id=?1 ORDER BY d.published_at DESC,d.created_at DESC",
+      )
+        .bind(organizationId)
+        .all<PublicContentData["downloads"][number]>(),
+      env.DB.prepare(
+        "SELECT n.id,n.campus_id,n.kind,n.title,n.summary,n.event_starts_at,n.location,n.status,c.name campus_name FROM public_news_events n LEFT JOIN campuses c ON c.id=n.campus_id WHERE n.organization_id=?1 ORDER BY COALESCE(n.event_starts_at,n.published_at) DESC",
+      )
+        .bind(organizationId)
+        .all<PublicContentData["newsEvents"][number]>(),
+      env.DB.prepare(
+        "SELECT p.*,s.first_name||' '||coalesce(s.last_name,'') staff_name,s.designation staff_designation,s.photo_asset_id,c.name campus_name FROM public_team_members p JOIN staff s ON s.id=p.staff_id LEFT JOIN campuses c ON c.id=s.campus_id WHERE p.organization_id=?1 ORDER BY CASE p.group_name WHEN 'Management Team' THEN 1 WHEN 'Administration Team' THEN 2 WHEN 'Teaching Team' THEN 3 ELSE 4 END,p.display_order,staff_name",
+      )
+        .bind(organizationId)
+        .all<PublicContentData["teamMembers"][number]>(),
+      env.DB.prepare(
+        "SELECT s.id,s.first_name||' '||coalesce(s.last_name,'') name,s.designation,s.photo_asset_id,c.name campus_name FROM staff s JOIN campuses c ON c.id=s.campus_id WHERE s.organization_id=?1 AND s.status='active' ORDER BY c.is_main DESC,c.name,s.first_name,s.last_name",
+      )
+        .bind(organizationId)
+        .all<PublicContentData["staff"][number]>(),
+    ]);
+  return {
+    campuses: campuses.results,
+    downloads: downloads.results,
+    newsEvents: newsEvents.results,
+    teamMembers: teamMembers.results,
+    staff: staff.results,
+    canManage: true,
+  };
 }
 
 async function loadAccessData(organizationId: string): Promise<AccessData> {
-  const [users, roles, permissions, campuses] = await Promise.all([
+  const [
+    users,
+    roles,
+    permissions,
+    campuses,
+    students,
+    guardians,
+    staff,
+    school,
+  ] = await Promise.all([
     env.DB.prepare(
-      `SELECT u.id,u.display_name name,u.email,om.status,group_concat(r.name, ', ') roles FROM organization_memberships om JOIN users u ON u.id=om.user_id LEFT JOIN membership_roles mr ON mr.membership_id=om.id LEFT JOIN roles r ON r.id=mr.role_id WHERE om.organization_id=?1 GROUP BY u.id,u.display_name,u.email,om.status ORDER BY u.display_name`,
+      `SELECT u.id,u.display_name name,CASE WHEN u.email LIKE '%@managed.haza-sms.invalid' THEN '' ELSE u.email END email,om.status,
+        r.name roles,r.key role_key,om.id membership_id,mr.role_id,mr.campus_id,c.name campus_name,
+        ma.id managed_account_id,ma.username,ma.account_type,ma.must_change_password,
+        EXISTS(SELECT 1 FROM audit_logs a WHERE a.organization_id=om.organization_id AND a.entity_id=ma.id AND a.action='account.bulk_create') random_starter,
+
+        COALESCE(s.admission_number,st.employee_number,f.family_code,g.primary_phone,'') linked_record,
+        COALESCE(trim(s.first_name||' '||coalesce(s.last_name,'')),trim(st.first_name||' '||coalesce(st.last_name,'')),trim(g.first_name||' '||coalesce(g.last_name,'')),'') linked_name,
+        st.staff_category,
+        (SELECT group_concat(DISTINCT sg.relationship) FROM student_guardians sg WHERE sg.guardian_id=ma.guardian_id) relationship,
+        (SELECT group_concat(trim(rs.first_name||' '||coalesce(rs.last_name,'')), ' · ') FROM student_guardians sg JOIN students rs ON rs.id=sg.student_id WHERE sg.guardian_id=ma.guardian_id) related_students
+      FROM organization_memberships om
+      JOIN users u ON u.id=om.user_id
+      LEFT JOIN membership_roles mr ON mr.membership_id=om.id AND mr.role_id=(SELECT role_id FROM membership_roles WHERE membership_id=om.id ORDER BY assigned_at DESC LIMIT 1)
+      LEFT JOIN roles r ON r.id=mr.role_id
+      LEFT JOIN campuses c ON c.id=mr.campus_id
+      LEFT JOIN managed_accounts ma ON ma.user_id=u.id AND ma.organization_id=om.organization_id
+      LEFT JOIN students s ON s.id=ma.student_id
+      LEFT JOIN guardians g ON g.id=ma.guardian_id
+      LEFT JOIN families f ON f.id=g.family_id
+      LEFT JOIN staff st ON st.id=ma.staff_id
+      WHERE om.organization_id=?1 ORDER BY u.display_name`,
     )
       .bind(organizationId)
       .all<AccessData["users"][number]>(),
     env.DB.prepare(
-      `SELECT r.id,r.name,r.scope,r.is_system,count(rp.permission_id) permission_count FROM roles r LEFT JOIN role_permissions rp ON rp.role_id=r.id WHERE r.organization_id=?1 GROUP BY r.id,r.name,r.scope,r.is_system ORDER BY r.is_system DESC,r.name`,
+      `SELECT r.id,r.key,r.name,r.scope,r.is_system,count(rp.permission_id) permission_count,group_concat(p.code, ',') permission_codes FROM roles r LEFT JOIN role_permissions rp ON rp.role_id=r.id LEFT JOIN permissions p ON p.id=rp.permission_id WHERE r.organization_id=?1 GROUP BY r.id,r.key,r.name,r.scope,r.is_system ORDER BY r.is_system DESC,r.name`,
     )
       .bind(organizationId)
       .all<AccessData["roles"][number]>(),
@@ -78,16 +191,40 @@ async function loadAccessData(organizationId: string): Promise<AccessData> {
       "SELECT code,module,action,sensitive FROM permissions ORDER BY module,action",
     ).all<AccessData["permissions"][number]>(),
     env.DB.prepare(
-      "SELECT id,name FROM campuses WHERE organization_id=?1 AND status='active' ORDER BY is_main DESC,name",
+      "SELECT id,name,code FROM campuses WHERE organization_id=?1 AND status='active' ORDER BY is_main DESC,name",
     )
       .bind(organizationId)
       .all<AccessData["campuses"][number]>(),
+    env.DB.prepare(
+      "SELECT s.id,trim(s.first_name||' '||coalesce(s.last_name,'')) name,s.admission_number reference,'student' kind,'' detail FROM students s LEFT JOIN managed_accounts ma ON ma.student_id=s.id AND ma.organization_id=s.organization_id WHERE s.organization_id=?1 AND s.enrollment_status='active' AND ma.id IS NULL ORDER BY s.first_name,s.last_name",
+    )
+      .bind(organizationId)
+      .all<AccessData["students"][number]>(),
+    env.DB.prepare(
+      "SELECT g.id,trim(g.first_name||' '||coalesce(g.last_name,'')) name,coalesce(f.family_code,g.primary_phone) reference,'parent' kind,(SELECT group_concat(trim(s.first_name||' '||coalesce(s.last_name,'')), ' · ') FROM student_guardians sg JOIN students s ON s.id=sg.student_id WHERE sg.guardian_id=g.id) detail FROM guardians g LEFT JOIN families f ON f.id=g.family_id LEFT JOIN managed_accounts ma ON ma.guardian_id=g.id AND ma.organization_id=g.organization_id WHERE g.organization_id=?1 AND g.status='active' AND ma.id IS NULL ORDER BY g.first_name,g.last_name",
+    )
+      .bind(organizationId)
+      .all<AccessData["guardians"][number]>(),
+    env.DB.prepare(
+      "SELECT s.id,trim(s.first_name||' '||coalesce(s.last_name,'')) name,s.employee_number reference,s.staff_category kind,s.designation detail FROM staff s LEFT JOIN managed_accounts ma ON ma.staff_id=s.id AND ma.organization_id=s.organization_id WHERE s.organization_id=?1 AND s.status='active' AND ma.id IS NULL ORDER BY s.first_name,s.last_name",
+    )
+      .bind(organizationId)
+      .all<AccessData["staff"][number]>(),
+    env.DB.prepare(
+      "SELECT COALESCE(abbreviation,slug) school_code FROM organizations WHERE id=?1",
+    )
+      .bind(organizationId)
+      .first<{ school_code: string }>(),
   ]);
   return {
     users: users.results,
     roles: roles.results,
     permissions: permissions.results,
     campuses: campuses.results,
+    students: students.results,
+    guardians: guardians.results,
+    staff: staff.results,
+    schoolCode: school?.school_code || "",
   };
 }
 
@@ -96,12 +233,12 @@ async function loadConfigurationData(
 ): Promise<ConfigurationData> {
   const [school, campuses, academicYears, assets] = await Promise.all([
     env.DB.prepare(
-      `SELECT o.id,o.name,o.abbreviation,o.institution_type,s.tagline,s.address,s.email,s.phone,s.website,s.timezone,s.currency,s.date_input_format,s.date_display_format FROM organizations o JOIN organization_settings s ON s.organization_id=o.id WHERE o.id=?1`,
+      `SELECT o.id,o.name,o.abbreviation,o.institution_type,s.tagline,s.address,s.email,s.phone,s.website,s.timezone,s.currency,s.date_input_format,s.date_display_format,s.student_number_pattern,s.student_number_digits,s.student_number_next,s.institution_details_json FROM organizations o JOIN organization_settings s ON s.organization_id=o.id WHERE o.id=?1`,
     )
       .bind(organizationId)
       .first<ConfigurationData["school"]>(),
     env.DB.prepare(
-      `SELECT c.id,c.name,c.code,c.abbreviation,c.is_main,c.status,s.use_school_address,s.address,s.use_school_bank_details,s.bank_name,s.use_school_logo1,s.use_school_logo2,s.use_school_report_header,s.use_school_principal_signature FROM campuses c JOIN campus_settings s ON s.campus_id=c.id WHERE c.organization_id=?1 ORDER BY c.is_main DESC,c.name`,
+      `SELECT c.id,c.name,c.code,c.abbreviation,c.is_main,c.status,s.use_school_address,s.address,s.use_school_bank_details,s.bank_name,s.use_school_logo1,s.use_school_logo2,s.use_school_report_header,s.use_school_principal_signature,s.institution_details_json,s.student_number_pattern FROM campuses c JOIN campus_settings s ON s.campus_id=c.id WHERE c.organization_id=?1 ORDER BY c.is_main DESC,c.name`,
     )
       .bind(organizationId)
       .all<ConfigurationData["campuses"][number]>(),
@@ -181,37 +318,35 @@ async function loadSecurityData(organizationId: string): Promise<SecurityData> {
 async function loadStudentDirectoryData(
   organizationId: string,
   campusId: string | null,
+  accessibleCampuses: StudentDirectoryData["campuses"],
+  organizationWide: boolean,
 ): Promise<StudentDirectoryData> {
+  const directoryCampusId = organizationWide ? null : campusId;
   const [
     students,
-    campuses,
     classes,
     sections,
     academicYears,
+    campusSummary,
     total,
     active,
     applicants,
     archived,
   ] = await Promise.all([
     env.DB.prepare(
-      `SELECT s.id,s.admission_number,s.first_name,s.last_name,s.preferred_name,s.gender,s.date_of_birth,s.enrollment_status,s.admitted_on,c.name campus_name,cl.name class_name,se.name section_name FROM students s JOIN campuses c ON c.id=s.home_campus_id LEFT JOIN enrollments e ON e.student_id=s.id AND e.status='active' AND e.academic_year_id=(SELECT id FROM academic_years WHERE organization_id=?1 AND is_current=1 LIMIT 1) LEFT JOIN classes cl ON cl.id=e.class_id LEFT JOIN sections se ON se.id=e.section_id WHERE s.organization_id=?1 AND (?2 IS NULL OR s.home_campus_id=?2) ORDER BY s.first_name,s.last_name LIMIT 25`,
+      `SELECT s.id,s.admission_number,s.first_name,s.last_name,s.preferred_name,s.gender,s.date_of_birth,s.enrollment_status,s.admitted_on,s.photo_asset_id,c.name campus_name,g.name grade_level_name,cl.name class_name,se.name section_name FROM students s JOIN campuses c ON c.id=s.home_campus_id LEFT JOIN enrollments e ON e.student_id=s.id AND e.status='active' AND e.academic_year_id=(SELECT id FROM academic_years WHERE organization_id=?1 AND is_current=1 LIMIT 1) LEFT JOIN classes cl ON cl.id=e.class_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id LEFT JOIN sections se ON se.id=e.section_id WHERE s.organization_id=?1 AND s.enrollment_status<>'archived' AND (?2 IS NULL OR s.home_campus_id=?2) ORDER BY s.admission_number COLLATE NOCASE,s.first_name,s.last_name LIMIT 25`,
     )
-      .bind(organizationId, campusId)
+      .bind(organizationId, directoryCampusId)
       .all<StudentDirectoryData["students"][number]>(),
     env.DB.prepare(
-      "SELECT id,name FROM campuses WHERE organization_id=?1 AND status='active' AND (?2 IS NULL OR id=?2) ORDER BY is_main DESC,name",
+      "SELECT cl.id,cl.name,cl.campus_id,g.name grade_level_name FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id WHERE cl.organization_id=?1 AND cl.status='active' AND (?2 IS NULL OR cl.campus_id IS NULL OR cl.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,cl.name",
     )
-      .bind(organizationId, campusId)
-      .all<StudentDirectoryData["campuses"][number]>(),
-    env.DB.prepare(
-      "SELECT id,name,campus_id FROM classes WHERE organization_id=?1 AND status='active' AND (?2 IS NULL OR campus_id IS NULL OR campus_id=?2) ORDER BY sort_order,name",
-    )
-      .bind(organizationId, campusId)
+      .bind(organizationId, directoryCampusId)
       .all<StudentDirectoryData["classes"][number]>(),
     env.DB.prepare(
-      "SELECT id,name,campus_id,class_id FROM sections WHERE organization_id=?1 AND status='active' AND (?2 IS NULL OR campus_id=?2) ORDER BY name",
+      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.campus_id,se.class_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.status='active' AND (?2 IS NULL OR se.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,se.name",
     )
-      .bind(organizationId, campusId)
+      .bind(organizationId, directoryCampusId)
       .all<StudentDirectoryData["sections"][number]>(),
     env.DB.prepare(
       "SELECT id,name,is_current,status FROM academic_years WHERE organization_id=?1 ORDER BY starts_on DESC",
@@ -219,29 +354,35 @@ async function loadStudentDirectoryData(
       .bind(organizationId)
       .all<StudentDirectoryData["academicYears"][number]>(),
     env.DB.prepare(
+      `SELECT c.id campus_id,c.name,count(s.id) total,sum(CASE WHEN s.enrollment_status='active' THEN 1 ELSE 0 END) active,sum(CASE WHEN s.enrollment_status='applicant' THEN 1 ELSE 0 END) applicants,sum(CASE WHEN s.enrollment_status='archived' THEN 1 ELSE 0 END) archived FROM campuses c LEFT JOIN students s ON s.home_campus_id=c.id AND s.organization_id=c.organization_id WHERE c.organization_id=?1 AND c.status='active' AND (?2 IS NULL OR c.id=?2) GROUP BY c.id,c.name,c.is_main ORDER BY c.is_main DESC,c.name`,
+    )
+      .bind(organizationId, directoryCampusId)
+      .all<NonNullable<StudentDirectoryData["campusSummary"]>[number]>(),
+    env.DB.prepare(
       "SELECT count(*) value FROM students WHERE organization_id=?1 AND (?2 IS NULL OR home_campus_id=?2)",
     )
-      .bind(organizationId, campusId)
+      .bind(organizationId, directoryCampusId)
       .first<{ value: number }>(),
     env.DB.prepare(
       "SELECT count(*) value FROM students WHERE organization_id=?1 AND enrollment_status='active' AND (?2 IS NULL OR home_campus_id=?2)",
     )
-      .bind(organizationId, campusId)
+      .bind(organizationId, directoryCampusId)
       .first<{ value: number }>(),
     env.DB.prepare(
       "SELECT count(*) value FROM students WHERE organization_id=?1 AND enrollment_status='applicant' AND (?2 IS NULL OR home_campus_id=?2)",
     )
-      .bind(organizationId, campusId)
+      .bind(organizationId, directoryCampusId)
       .first<{ value: number }>(),
     env.DB.prepare(
       "SELECT count(*) value FROM students WHERE organization_id=?1 AND enrollment_status='archived' AND (?2 IS NULL OR home_campus_id=?2)",
     )
-      .bind(organizationId, campusId)
+      .bind(organizationId, directoryCampusId)
       .first<{ value: number }>(),
   ]);
   return {
     students: students.results,
-    campuses: campuses.results,
+    campuses: accessibleCampuses,
+    campusSummary: campusSummary.results,
     classes: classes.results,
     sections: sections.results,
     academicYears: academicYears.results,
@@ -253,6 +394,8 @@ async function loadStudentDirectoryData(
     },
     page: 1,
     pageSize: 25,
+    activeCampusId: campusId,
+    organizationWide,
   };
 }
 
@@ -263,12 +406,12 @@ async function loadAdmissionsData(
   const [enquiries, applications, campuses, classes, academicYears, summary] =
     await Promise.all([
       env.DB.prepare(
-        `SELECT e.id,e.enquiry_number,e.child_first_name,e.child_last_name,e.guardian_name,e.primary_phone,e.source,e.status,e.priority,e.next_follow_up_on,e.created_at,c.name campus_name,cl.name class_name FROM admission_enquiries e JOIN campuses c ON c.id=e.campus_id LEFT JOIN classes cl ON cl.id=e.applying_class_id WHERE e.organization_id=?1 AND (?2 IS NULL OR e.campus_id=?2) ORDER BY e.created_at DESC LIMIT 100`,
+        `SELECT e.id,e.enquiry_number,e.child_first_name,e.child_last_name,e.guardian_name,e.primary_phone,e.source,e.status,e.priority,e.next_follow_up_on,e.created_at,c.name campus_name,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END class_name FROM admission_enquiries e JOIN campuses c ON c.id=e.campus_id LEFT JOIN classes cl ON cl.id=e.applying_class_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=e.organization_id WHERE e.organization_id=?1 AND (?2 IS NULL OR e.campus_id=?2) ORDER BY e.created_at DESC LIMIT 100`,
       )
         .bind(organizationId, campusId)
         .all<AdmissionsData["enquiries"][number]>(),
       env.DB.prepare(
-        `SELECT a.id,a.application_number,a.enquiry_id,a.child_first_name,a.child_last_name,a.guardian_name,a.primary_phone,a.status,a.submitted_on,a.created_at,c.name campus_name,cl.name class_name FROM admission_applications a JOIN campuses c ON c.id=a.campus_id LEFT JOIN classes cl ON cl.id=a.applying_class_id WHERE a.organization_id=?1 AND (?2 IS NULL OR a.campus_id=?2) ORDER BY a.created_at DESC LIMIT 50`,
+        `SELECT a.id,a.application_number,a.enquiry_id,a.child_first_name,a.child_last_name,a.guardian_name,a.primary_phone,a.status,a.submitted_on,a.created_at,c.name campus_name,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END class_name FROM admission_applications a JOIN campuses c ON c.id=a.campus_id LEFT JOIN classes cl ON cl.id=a.applying_class_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=a.organization_id WHERE a.organization_id=?1 AND (?2 IS NULL OR a.campus_id=?2) ORDER BY a.created_at DESC LIMIT 50`,
       )
         .bind(organizationId, campusId)
         .all<AdmissionsData["applications"][number]>(),
@@ -278,7 +421,7 @@ async function loadAdmissionsData(
         .bind(organizationId, campusId)
         .all<AdmissionsData["campuses"][number]>(),
       env.DB.prepare(
-        "SELECT id,name,campus_id FROM classes WHERE organization_id=?1 AND status='active' AND (?2 IS NULL OR campus_id IS NULL OR campus_id=?2) ORDER BY sort_order,name",
+        "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.campus_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' AND (?2 IS NULL OR cl.campus_id IS NULL OR cl.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,cl.name",
       )
         .bind(organizationId, campusId)
         .all<AdmissionsData["classes"][number]>(),
@@ -317,7 +460,7 @@ async function loadStaffDirectoryData(
   const [staff, campuses, total, active, teaching, nonTeaching] =
     await Promise.all([
       env.DB.prepare(
-        `SELECT s.id,s.employee_number,s.first_name,s.last_name,s.preferred_name,s.phone,s.email,s.designation,s.department,s.staff_category,s.employment_type,s.joined_on,s.status,s.photo_asset_id,c.name campus_name FROM staff s JOIN campuses c ON c.id=s.campus_id WHERE s.organization_id=?1 AND (?2 IS NULL OR s.campus_id=?2) ORDER BY CASE s.status WHEN 'active' THEN 0 ELSE 1 END,s.first_name,s.last_name LIMIT 150`,
+        `SELECT s.id,s.campus_id,s.employee_number,s.first_name,s.last_name,s.preferred_name,s.phone,s.email,s.designation,s.department,s.staff_category,s.employment_type,s.joined_on,s.status,s.photo_asset_id,c.name campus_name FROM staff s JOIN campuses c ON c.id=s.campus_id WHERE s.organization_id=?1 AND (?2 IS NULL OR s.campus_id=?2) ORDER BY CASE s.status WHEN 'active' THEN 0 ELSE 1 END,s.first_name,s.last_name LIMIT 150`,
       )
         .bind(organizationId, campusId)
         .all<StaffDirectoryData["staff"][number]>(),
@@ -393,12 +536,12 @@ async function loadTeachersData(organizationId: string): Promise<TeachersData> {
       .bind(organizationId)
       .all<TeachersData["subjects"][number]>(),
     env.DB.prepare(
-      "SELECT id,name,code,campus_id FROM classes WHERE organization_id=?1 AND status='active' ORDER BY sort_order,name",
+      "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.code,cl.campus_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' ORDER BY g.sort_order,cl.sort_order,cl.name",
     )
       .bind(organizationId)
       .all<TeachersData["classes"][number]>(),
     env.DB.prepare(
-      "SELECT id,name,class_id,campus_id FROM sections WHERE organization_id=?1 AND status='active' ORDER BY name",
+      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id,se.campus_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.status='active' ORDER BY g.sort_order,cl.sort_order,se.name",
     )
       .bind(organizationId)
       .all<TeachersData["sections"][number]>(),
@@ -456,40 +599,44 @@ async function loadTeachersData(organizationId: string): Promise<TeachersData> {
 
 async function loadStaffAttendanceData(
   organizationId: string,
+  linkedStaffId: string | null,
+  campusId: string | null,
 ): Promise<StaffAttendanceData> {
   const day = new Date().toISOString().slice(0, 10),
-    month = day.slice(0, 7);
+    month = day.slice(0, 7),
+    selfFilter = " AND (?3 IS NULL OR s.id=?3) AND (?4 IS NULL OR s.campus_id=?4)",
+    selfValues = [linkedStaffId, campusId];
   const [roster, summary, monthly, corrections, campuses] = await Promise.all([
     env.DB.prepare(
-      `SELECT s.id staff_id,s.employee_number,s.first_name,s.last_name,s.designation,s.department,s.campus_id,c.name campus_name,a.id attendance_id,a.status,a.check_in,a.check_out,a.late_minutes,a.worked_minutes,a.notes FROM staff s JOIN campuses c ON c.id=s.campus_id LEFT JOIN staff_attendance a ON a.staff_id=s.id AND a.organization_id=s.organization_id AND a.attendance_date=?2 WHERE s.organization_id=?1 AND s.status='active' ORDER BY c.name,s.first_name,s.last_name`,
+      `SELECT s.id staff_id,s.employee_number,s.first_name,s.last_name,s.designation,s.department,s.campus_id,c.name campus_name,a.id attendance_id,a.status,a.check_in,a.check_out,a.late_minutes,a.worked_minutes,a.notes FROM staff s JOIN campuses c ON c.id=s.campus_id LEFT JOIN staff_attendance a ON a.staff_id=s.id AND a.organization_id=s.organization_id AND a.attendance_date=?2 WHERE s.organization_id=?1 AND s.status='active'${selfFilter} ORDER BY c.name,s.first_name,s.last_name`,
     )
-      .bind(organizationId, day)
+      .bind(organizationId, day, ...selfValues)
       .all<StaffAttendanceData["roster"][number]>(),
     env.DB.prepare(
-      "SELECT count(*) total,sum(CASE WHEN a.status='present' THEN 1 ELSE 0 END) present,sum(CASE WHEN a.status='absent' THEN 1 ELSE 0 END) absent,sum(CASE WHEN a.status='late' THEN 1 ELSE 0 END) late,sum(CASE WHEN a.status='leave' THEN 1 ELSE 0 END) on_leave FROM staff s LEFT JOIN staff_attendance a ON a.staff_id=s.id AND a.organization_id=s.organization_id AND a.attendance_date=?2 WHERE s.organization_id=?1 AND s.status='active'",
+      `SELECT count(*) total,sum(CASE WHEN a.status='present' THEN 1 ELSE 0 END) present,sum(CASE WHEN a.status='absent' THEN 1 ELSE 0 END) absent,sum(CASE WHEN a.status='late' THEN 1 ELSE 0 END) late,sum(CASE WHEN a.status='leave' THEN 1 ELSE 0 END) on_leave FROM staff s LEFT JOIN staff_attendance a ON a.staff_id=s.id AND a.organization_id=s.organization_id AND a.attendance_date=?2 WHERE s.organization_id=?1 AND s.status='active'${selfFilter}`,
     )
-      .bind(organizationId, day)
+      .bind(organizationId, day, ...selfValues)
       .first<StaffAttendanceData["summary"]>(),
     env.DB.prepare(
-      `SELECT s.id staff_id,s.employee_number,s.first_name,s.last_name,s.designation,count(a.id) marked,sum(CASE WHEN a.status='present' THEN 1 ELSE 0 END) present,sum(CASE WHEN a.status='absent' THEN 1 ELSE 0 END) absent,sum(CASE WHEN a.status='late' THEN 1 ELSE 0 END) late,sum(CASE WHEN a.status='leave' THEN 1 ELSE 0 END) on_leave FROM staff s LEFT JOIN staff_attendance a ON a.staff_id=s.id AND a.organization_id=s.organization_id AND substr(a.attendance_date,1,7)=?2 WHERE s.organization_id=?1 AND s.status='active' GROUP BY s.id ORDER BY s.first_name`,
+      `SELECT s.id staff_id,s.employee_number,s.first_name,s.last_name,s.designation,count(a.id) marked,sum(CASE WHEN a.status='present' THEN 1 ELSE 0 END) present,sum(CASE WHEN a.status='absent' THEN 1 ELSE 0 END) absent,sum(CASE WHEN a.status='late' THEN 1 ELSE 0 END) late,sum(CASE WHEN a.status='leave' THEN 1 ELSE 0 END) on_leave FROM staff s LEFT JOIN staff_attendance a ON a.staff_id=s.id AND a.organization_id=s.organization_id AND substr(a.attendance_date,1,7)=?2 WHERE s.organization_id=?1 AND s.status='active'${selfFilter} GROUP BY s.id ORDER BY s.first_name`,
     )
-      .bind(organizationId, month)
+      .bind(organizationId, month, ...selfValues)
       .all<Record<string, unknown>>(),
     env.DB.prepare(
-      `SELECT x.*,s.employee_number,s.first_name,s.last_name,a.attendance_date FROM staff_attendance_corrections x JOIN staff s ON s.id=x.staff_id JOIN staff_attendance a ON a.id=x.attendance_id WHERE x.organization_id=?1 ORDER BY CASE x.status WHEN 'pending' THEN 0 ELSE 1 END,x.created_at DESC LIMIT 50`,
+      `SELECT x.*,s.employee_number,s.first_name,s.last_name,a.attendance_date FROM staff_attendance_corrections x JOIN staff s ON s.id=x.staff_id JOIN staff_attendance a ON a.id=x.attendance_id WHERE x.organization_id=?1 AND (?2 IS NULL OR x.staff_id=?2) AND (?3 IS NULL OR s.campus_id=?3) ORDER BY CASE x.status WHEN 'pending' THEN 0 ELSE 1 END,x.created_at DESC LIMIT 50`,
     )
-      .bind(organizationId)
+      .bind(organizationId, linkedStaffId, campusId)
       .all<Record<string, unknown>>(),
     env.DB.prepare(
-      "SELECT id,name FROM campuses WHERE organization_id=?1 AND status='active' ORDER BY is_main DESC,name",
+      `SELECT c.id,c.name FROM campuses c WHERE c.organization_id=?1 AND c.status='active' AND (?2 IS NULL OR EXISTS (SELECT 1 FROM staff s WHERE s.id=?2 AND s.campus_id=c.id)) AND (?3 IS NULL OR c.id=?3) ORDER BY c.is_main DESC,c.name`,
     )
-      .bind(organizationId)
+      .bind(organizationId, linkedStaffId, campusId)
       .all<StaffAttendanceData["campuses"][number]>(),
   ]);
   return {
     date: day,
     month,
-    campusId: "",
+    campusId: campusId ?? "",
     roster: roster.results,
     summary: summary ?? {
       total: 0,
@@ -509,6 +656,7 @@ async function loadStaffAttendanceData(
 async function loadPayrollData(
   organizationId: string,
   permissions: Set<string>,
+  campusId: string | null,
 ): Promise<PayrollData> {
   const [components, assignments, periods, staff, campuses] = await Promise.all(
     [
@@ -518,33 +666,33 @@ async function loadPayrollData(
         .bind(organizationId)
         .all<Record<string, unknown>>(),
       env.DB.prepare(
-        `SELECT a.*,s.employee_number,s.first_name,s.last_name,s.designation,c.name campus_name,coalesce(sum(CASE WHEN sc.component_type='earning' THEN x.value ELSE 0 END),0) earnings,coalesce(sum(CASE WHEN sc.component_type='deduction' THEN x.value ELSE 0 END),0) deductions FROM staff_salary_assignments a JOIN staff s ON s.id=a.staff_id JOIN campuses c ON c.id=a.campus_id LEFT JOIN staff_salary_components x ON x.salary_assignment_id=a.id LEFT JOIN salary_components sc ON sc.id=x.component_id WHERE a.organization_id=?1 AND a.status='active' GROUP BY a.id ORDER BY s.first_name`,
+        `SELECT a.*,s.employee_number,s.first_name,s.last_name,s.designation,c.name campus_name,coalesce(sum(CASE WHEN sc.component_type='earning' THEN x.value ELSE 0 END),0) earnings,coalesce(sum(CASE WHEN sc.component_type='deduction' THEN x.value ELSE 0 END),0) deductions FROM staff_salary_assignments a JOIN staff s ON s.id=a.staff_id JOIN campuses c ON c.id=a.campus_id LEFT JOIN staff_salary_components x ON x.salary_assignment_id=a.id LEFT JOIN salary_components sc ON sc.id=x.component_id WHERE a.organization_id=?1 AND a.status='active' AND (?2 IS NULL OR (a.campus_id=?2 AND s.campus_id=?2)) GROUP BY a.id ORDER BY s.first_name`,
       )
-        .bind(organizationId)
+        .bind(organizationId, campusId)
         .all<Record<string, unknown>>(),
       env.DB.prepare(
-        `SELECT p.*,u.display_name approved_by_name,count(i.id) staff_count,coalesce(sum(i.net_salary),0) net_total FROM payroll_periods p LEFT JOIN users u ON u.id=p.approved_by LEFT JOIN payroll_items i ON i.payroll_period_id=p.id WHERE p.organization_id=?1 GROUP BY p.id ORDER BY p.period_month DESC LIMIT 24`,
+        `SELECT p.*,u.display_name approved_by_name,count(i.id) staff_count,coalesce(sum(i.net_salary),0) net_total FROM payroll_periods p LEFT JOIN users u ON u.id=p.approved_by LEFT JOIN payroll_items i ON i.payroll_period_id=p.id AND i.organization_id=p.organization_id AND (?2 IS NULL OR i.campus_id=?2) WHERE p.organization_id=?1 GROUP BY p.id ORDER BY p.period_month DESC LIMIT 24`,
       )
-        .bind(organizationId)
+        .bind(organizationId, campusId)
         .all<Record<string, unknown>>(),
       env.DB.prepare(
-        "SELECT id,employee_number,first_name,last_name,designation,campus_id FROM staff WHERE organization_id=?1 AND status='active' ORDER BY first_name,last_name",
+        "SELECT id,employee_number,first_name,last_name,designation,campus_id,base_salary FROM staff WHERE organization_id=?1 AND status='active' AND (?2 IS NULL OR campus_id=?2) ORDER BY first_name,last_name",
       )
-        .bind(organizationId)
+        .bind(organizationId, campusId)
         .all<Record<string, unknown>>(),
       env.DB.prepare(
-        "SELECT id,name FROM campuses WHERE organization_id=?1 AND status='active' ORDER BY is_main DESC,name",
+        "SELECT id,name FROM campuses WHERE organization_id=?1 AND status='active' AND (?2 IS NULL OR id=?2) ORDER BY is_main DESC,name",
       )
-        .bind(organizationId)
+        .bind(organizationId, campusId)
         .all<Record<string, unknown>>(),
     ],
   );
   const selectedPeriodId = String(periods.results[0]?.id ?? ""),
     items = selectedPeriodId
       ? await env.DB.prepare(
-          `SELECT i.*,s.employee_number,s.first_name,s.last_name,s.designation,c.name campus_name FROM payroll_items i JOIN staff s ON s.id=i.staff_id JOIN campuses c ON c.id=i.campus_id WHERE i.organization_id=?1 AND i.payroll_period_id=?2 ORDER BY c.name,s.first_name`,
+          `SELECT i.*,s.employee_number,s.first_name,s.last_name,s.designation,c.name campus_name FROM payroll_items i JOIN staff s ON s.id=i.staff_id JOIN campuses c ON c.id=i.campus_id WHERE i.organization_id=?1 AND i.payroll_period_id=?2 AND (?3 IS NULL OR i.campus_id=?3) ORDER BY c.name,s.first_name`,
         )
-          .bind(organizationId, selectedPeriodId)
+          .bind(organizationId, selectedPeriodId, campusId)
           .all<Record<string, unknown>>()
       : { results: [] };
   return {
@@ -555,7 +703,9 @@ async function loadPayrollData(
     staff: staff.results,
     campuses: campuses.results,
     selectedPeriodId,
+    scopedCampusId: campusId,
     canConfigure: permissions.has("payroll.configure"),
+    canManageSalaryProfiles: permissions.has("payroll.configure") || permissions.has("payroll.salary_profiles.manage"),
     canGenerate: permissions.has("payroll.generate"),
     canApprove: permissions.has("payroll.approve"),
   };
@@ -596,7 +746,7 @@ async function loadAcademicsData(
       .bind(organizationId)
       .all<AcademicsData["classes"][number]>(),
     env.DB.prepare(
-      "SELECT s.*,cl.name class_name,c.name campus_name,(SELECT count(*) FROM enrollments e WHERE e.section_id=s.id AND e.status='active') student_count FROM sections s JOIN classes cl ON cl.id=s.class_id JOIN campuses c ON c.id=s.campus_id WHERE s.organization_id=?1 ORDER BY cl.sort_order,s.name",
+      "SELECT s.*,cl.name class_name,g.name grade_name,c.name campus_name,(SELECT count(*) FROM enrollments e WHERE e.section_id=s.id AND e.status='active') student_count FROM sections s JOIN classes cl ON cl.id=s.class_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id JOIN campuses c ON c.id=s.campus_id WHERE s.organization_id=?1 ORDER BY g.sort_order,cl.sort_order,s.name",
     )
       .bind(organizationId)
       .all<AcademicsData["sections"][number]>(),
@@ -641,33 +791,41 @@ export default async function Home({
     return <PublicLandingPage signInPath="/login" {...publicData} />;
   }
 
-  const user = await getChatGPTUser();
+  const user = await getApplicationIdentity();
   if (!user) redirect("/login");
-  await acceptPendingInvitation(user.email, user.displayName);
-  const access = await authorize(undefined, { allowInactiveSubscription: true });
+  if (user.provider === "chatgpt")
+    await acceptPendingInvitation(user.email, user.displayName);
+  const access = await authorize(undefined, {
+    allowInactiveSubscription: true,
+  });
   if (!access) {
     const schools = await getOrganizationChoices();
     if (schools.length > 1)
       return (
         <SchoolSelectionPanel schools={schools} userName={user.displayName} />
       );
-    redirect("/register");
+    redirect(user.provider === "chatgpt" ? "/register" : "/login");
   }
-  if (!(await organizationAllowsDashboard(access.organizationId))) redirect("/subscription");
+  if (access.mustChangePassword) redirect("/account/password");
+  if (!(await organizationAllowsDashboard(access.organizationId)))
+    redirect("/subscription");
   await ensureDefaultRoles(access.organizationId);
-  await ensureConfigurationAccess(access.organizationId);
-  await ensureSecurityAccess(access.organizationId);
-  await ensureStudentAccess(access.organizationId);
-  await ensureAdmissionAccess(access.organizationId);
-  await ensureStaffAccess(access.organizationId);
-  await ensureTimetableAccess(access.organizationId);
-  await ensureExaminationScheduleAccess(access.organizationId);
-  await ensureLearningAccess(access.organizationId);
-  await ensureCommunicationAccess(access.organizationId);
-  await ensurePortalAccess(access.organizationId);
-  await ensureOperationsAccess(access.organizationId);
-  await ensureAnalyticsAccess(access.organizationId);
-  await ensureFeeAccess(access.organizationId);
+  await Promise.all([
+    ensureConfigurationAccess(access.organizationId),
+    ensureSecurityAccess(access.organizationId),
+    ensureStudentAccess(access.organizationId),
+    ensureAdmissionAccess(access.organizationId),
+    ensureStaffAccess(access.organizationId),
+    ensureTimetableAccess(access.organizationId),
+    ensureExaminationScheduleAccess(access.organizationId),
+    ensureLearningAccess(access.organizationId),
+    ensureCommunicationAccess(access.organizationId),
+    ensurePortalAccess(access.organizationId),
+    ensureOperationsAccess(access.organizationId),
+    ensureAnalyticsAccess(access.organizationId),
+    ensureReportsAccess(access.organizationId),
+    ensureFeeAccess(access.organizationId),
+  ]);
   const refreshedAccess = (await authorize())!;
   const canViewAccess =
     refreshedAccess.organizationWide &&
@@ -690,11 +848,11 @@ export default async function Home({
   const canViewTeachers =
     refreshedAccess.organizationWide &&
     refreshedAccess.permissions.has("teacher_assignments.view");
-  const canViewStaffAttendance =
-    refreshedAccess.organizationWide &&
-    refreshedAccess.permissions.has("staff_attendance.view");
+  const canViewStaffAttendance = refreshedAccess.permissions.has(
+    "staff_attendance.view",
+  );
   const canViewPayroll =
-    refreshedAccess.organizationWide &&
+    (refreshedAccess.organizationWide || Boolean(refreshedAccess.activeCampusId && !refreshedAccess.personalStaff && !refreshedAccess.personalStudent && !refreshedAccess.personalParent)) &&
     refreshedAccess.permissions.has("payroll.view");
   const canViewAcademics =
     refreshedAccess.organizationWide &&
@@ -725,6 +883,8 @@ export default async function Home({
       ? loadStudentDirectoryData(
           refreshedAccess.organizationId,
           refreshedAccess.activeCampusId,
+          refreshedAccess.campuses,
+          refreshedAccess.organizationWide,
         )
       : Promise.resolve(null),
     canViewAdmissions
@@ -744,12 +904,17 @@ export default async function Home({
       ? loadTeachersData(refreshedAccess.organizationId)
       : Promise.resolve(null),
     canViewStaffAttendance
-      ? loadStaffAttendanceData(refreshedAccess.organizationId)
+      ? loadStaffAttendanceData(
+          refreshedAccess.organizationId,
+          refreshedAccess.linkedStaffId,
+          refreshedAccess.activeCampusId ?? (refreshedAccess.organizationWide ? null : ""),
+        )
       : Promise.resolve(null),
     canViewPayroll
       ? loadPayrollData(
           refreshedAccess.organizationId,
           refreshedAccess.permissions,
+          refreshedAccess.activeCampusId ?? (refreshedAccess.organizationWide ? null : refreshedAccess.campuses[0]?.id ?? ""),
         )
       : Promise.resolve(null),
     canViewAcademics
@@ -763,33 +928,67 @@ export default async function Home({
       : Promise.resolve(null),
   ]);
   if (staffAttendanceData) {
-    staffAttendanceData.canManage = refreshedAccess.permissions.has(
+    staffAttendanceData.selfService=Boolean(refreshedAccess.personalStaff||refreshedAccess.linkedStaffId&&!refreshedAccess.organizationWide);
+    staffAttendanceData.canManage = !refreshedAccess.personalStaff&&refreshedAccess.permissions.has(
       "staff_attendance.manage",
     );
     staffAttendanceData.canCorrect = refreshedAccess.permissions.has(
       "staff_attendance.correct",
     );
   }
+  const homeCampus = !refreshedAccess.organizationWide && refreshedAccess.permissions.has("students.view") &&
+    refreshedAccess.permissions.has("fees.financial") && refreshedAccess.activeCampusId
+    ? await env.DB.prepare(`SELECT
+       (SELECT name FROM academic_years WHERE organization_id=?1 AND is_current=1 AND status!='archived' LIMIT 1) academicYear,
+       (SELECT count(*) FROM classes WHERE organization_id=?1 AND status='active' AND code NOT LIKE 'DEMO-%' AND (campus_id=?2 OR campus_id IS NULL)) classes,
+       (SELECT count(*) FROM sections WHERE organization_id=?1 AND status='active' AND code NOT LIKE 'DEMO-%' AND campus_id=?2) sections,
+       (SELECT count(*) FROM subjects WHERE organization_id=?1 AND status='active' AND code NOT LIKE 'DEMO-%' AND (campus_id=?2 OR campus_id IS NULL)) subjects`)
+       .bind(refreshedAccess.organizationId, refreshedAccess.activeCampusId)
+       .first<{academicYear:string | null;classes:number;sections:number;subjects:number}>()
+    : null;
+  const appearance=await env.DB.prepare('SELECT dashboard_theme FROM users WHERE id=?1').bind(refreshedAccess.userId).first<{dashboard_theme:string}>();
+  const studentPersonalProfile=refreshedAccess.personalStudent ? await loadStudentPersonalProfile(env.DB,refreshedAccess) : null;
   return (
     <DashboardShell
+      initialStudentProfile={studentPersonalProfile}
+      userId={refreshedAccess.userId}
+      homeCampus={homeCampus}
+      initialDashboardTheme={isDashboardTheme(appearance?.dashboard_theme)?appearance.dashboard_theme:'dark'}
       schoolName={refreshedAccess.schoolName}
       activeCampusId={refreshedAccess.activeCampusId}
       campuses={refreshedAccess.campuses}
       organizationWide={refreshedAccess.organizationWide}
+      personalParent={refreshedAccess.personalParent}
+      personalStudent={refreshedAccess.personalStudent}
+      personalStaff={refreshedAccess.personalStaff}
       canViewPromotions={refreshedAccess.permissions.has("promotions.view")}
-      canViewStudentAttendance={refreshedAccess.permissions.has(
+      canViewStudentAttendance={refreshedAccess.personalParent || refreshedAccess.personalStudent || refreshedAccess.permissions.has(
         "student_attendance.view",
       )}
-      canViewTimetable={refreshedAccess.permissions.has("timetable.view")}
-      canViewExaminations={refreshedAccess.permissions.has("examinations.view")}
+      canViewTimetable={refreshedAccess.personalParent || refreshedAccess.personalStudent || refreshedAccess.permissions.has("timetable.view")}
+      canViewExaminations={refreshedAccess.personalParent || refreshedAccess.personalStudent || refreshedAccess.permissions.has("examinations.view")}
       canViewLearning={refreshedAccess.permissions.has("learning.view")}
-      canViewCommunications={refreshedAccess.permissions.has("communications.view")}
+      canViewAssignments={!refreshedAccess.personalParent && !refreshedAccess.personalStudent && refreshedAccess.permissions.has("assignments.view")}
+      canViewCommunications={refreshedAccess.permissions.has(
+        "communications.view",
+      )}
       canViewPortal={refreshedAccess.permissions.has("portal.view")}
       canViewOperations={refreshedAccess.permissions.has("operations.view")}
       canViewAnalytics={refreshedAccess.permissions.has("analytics.view")}
+      canViewReports={refreshedAccess.permissions.has("reports.view")}
       canViewMonitoring={canViewMonitoring}
       canViewFees={refreshedAccess.permissions.has("fees.view")}
-      userName={user.displayName}
+      canViewMigration={refreshedAccess.organizationWide && refreshedAccess.permissions.has("settings.edit")}
+      userName={refreshedAccess.displayName}
+      userEmail={refreshedAccess.email}
+      userPhone={refreshedAccess.phone}
+      userAvatarAssetId={refreshedAccess.avatarAssetId}
+      identityProvider={refreshedAccess.identityProvider}
+      signOutPath={
+        refreshedAccess.identityProvider === "managed"
+          ? "/api/auth/logout"
+          : "/signout-with-chatgpt?return_to=/"
+      }
       accessData={accessData}
       configurationData={configurationData}
       securityData={securityData}

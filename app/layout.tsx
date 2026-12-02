@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import {AppDialogProvider} from "./AppDialogs";
 
 export const metadata: Metadata = {
   title: "The Mentor School | Education for Life",
@@ -21,7 +22,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased selection:bg-tms-gold-200 selection:text-tms-navy-950">{children}</body>
+      <body className="antialiased selection:bg-tms-gold-200 selection:text-tms-navy-950"><AppDialogProvider>{children}</AppDialogProvider></body>
     </html>
   );
 }

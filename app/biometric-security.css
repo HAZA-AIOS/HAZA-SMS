@@ -1,0 +1,61 @@
+.biometric-security-shell {
+  display: grid;
+  gap: 16px;
+}
+.biometric-security-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.biometric-security-summary article {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #30294b;
+  border-radius: 13px;
+  background: #10162d;
+  padding: 16px;
+}
+.biometric-security-summary b {
+  color: #fff;
+  font-size: 26px;
+}
+.biometric-security-summary span {
+  color: #9690b8;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.biometric-retention {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.biometric-retention h2 {
+  margin: 0;
+  color: #fff;
+}
+.biometric-retention p {
+  margin: 5px 0 0;
+  color: #9690b8;
+}
+.biometric-retention .danger {
+  background: #b91c1c;
+  color: #fff;
+}
+.biometric-security-caution {
+  margin: 0;
+  border-left: 4px solid #f59e0b;
+  border-radius: 8px;
+  background: #422006;
+  padding: 12px 14px;
+  color: #fde68a;
+}
+@media (max-width: 720px) {
+  .biometric-security-summary {
+    grid-template-columns: 1fr;
+  }
+  .biometric-retention {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

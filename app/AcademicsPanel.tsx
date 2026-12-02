@@ -1,5 +1,7 @@
 "use client";
+import SearchFirstList from "./SearchFirstList";
 import { FormEvent, useMemo, useState } from "react";
+import {useAppDialogs} from "./AppDialogs";
 import { cn, moduleSurface } from "./ui/TailwindPrimitives";
 
 type Row = Record<string, unknown> & {
@@ -64,22 +66,72 @@ function AcademicEmpty({
 }
 
 export default function AcademicsPanel({ data, initialTab = "years" }: { data: AcademicsData; initialTab?: string }) {
+  const dialogs=useAppDialogs();
   const [tab, setTab] = useState(initialTab),
     [form, setForm] = useState<string | null>(null),
+    [editing, setEditing] = useState<Row | null>(null),
     [message, setMessage] = useState("");
   const current = data.academicYears.find((v) => v.is_current),
     activeClasses = data.classes.filter((v) => v.status === "active"),
-    activeSections = data.sections.filter((v) => v.status === "active");
+    activeSections = data.sections.filter((v) => v.status === "active"),
+    activeGrades = data.grades.filter((v) => v.status === "active");
+  const openForm = (type: string, row: Row | null = null) => {
+    setEditing(row);
+    setForm(type);
+    setMessage("");
+  };
+  const closeForm = () => {
+    setForm(null);
+    setEditing(null);
+  };
   const submit = async (e: FormEvent<HTMLFormElement>, action: string) => {
     e.preventDefault();
     setMessage("");
     const values = Object.fromEntries(new FormData(e.currentTarget));
     try {
-      await post({ action, ...values });
+      await post(
+        {
+          action: editing ? action.replace("create_", "update_") : action,
+          ...(editing ? { id: editing.id } : {}),
+          ...values,
+        },
+        editing ? "PATCH" : "POST",
+      );
     } catch (x) {
       setMessage(x instanceof Error ? x.message : "Unable to save.");
     }
   };
+  const changeStatus = async (entity: string, row: Row) => {
+    const restoring = row.status === "archived";
+    if (
+      !await dialogs.confirm(
+        restoring
+          ? `Restore ${row.name}? It will become available for new records again.`
+          : `Archive ${row.name}? Historical records will be kept.`,
+      )
+    )
+      return;
+    setMessage("");
+    try {
+      await post(
+        { id: row.id, entity, status: restoring ? "active" : "archived" },
+        "PATCH",
+      );
+    } catch (x) {
+      setMessage(x instanceof Error ? x.message : "Unable to change status.");
+    }
+  };
+  const actions = (entity: string, row: Row, canManage = data.canManage) =>
+    canManage ? (
+      <span className="record-actions">
+        <button type="button" aria-label={`Edit ${row.name}`} title={`Edit ${row.name}`} onClick={() => openForm(entity, row)}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m16 3 5 5-12 12-6 1 1-6L16 3Z M13 6l5 5"/></svg>
+        </button>
+        <button type="button" className={row.status === "archived" ? "restore" : "archive"} aria-label={`${row.status === "archived" ? "Restore" : "Archive"} ${row.name}`} title={row.status === "archived" ? "Restore / activate" : "Archive / deactivate"} onClick={() => changeStatus(entity, row)}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 2v10 M6.3 5.7a9 9 0 1 0 11.4 0"/></svg>
+        </button>
+      </span>
+    ) : null;
   const hierarchy = useMemo(
     () =>
       data.grades.map((g): Row & { classes: Row[] } => ({
@@ -136,10 +188,9 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
   };
   const activeTab = tabSetup[tab];
   return (
-    <div className={cn("academics-page foundation-page",moduleSurface)}>
+    <div className={cn("academics-page foundation-page dashboard-module-page",moduleSurface)}>
       <div className="phase-heading">
         <div>
-          <span className="eyebrow">PHASE 4B · ACADEMIC STRUCTURE</span>
           <h1>Academic structure and curriculum</h1>
           <p>
             Manage years, grades, official class names, subjects and curriculum
@@ -210,7 +261,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
               <button
                 className="primary-action"
                 type="button"
-                onClick={() => setForm(activeTab.form!)}
+                onClick={() => openForm(activeTab.form!)}
                 disabled={activeTab.form === "section" && !activeClasses.length}
               >
                 ＋ {activeTab.action}
@@ -248,12 +299,13 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
           ))}
         {tab === "terms" &&
           (data.terms.length ? (
-            <div className="academic-table">
+            <SearchFirstList label="records"><div className="academic-table">
               <div className="academic-row head">
                 <span>Term</span>
                 <span>Academic year</span>
                 <span>Dates</span>
                 <span>Status</span>
+                <span>Actions</span>
               </div>
               {data.terms.map((t) => (
                 <div className="academic-row" key={t.id}>
@@ -268,9 +320,10 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                   <span>
                     <i className={String(t.status)}>{String(t.status)}</i>
                   </span>
+                  {actions("term", t)}
                 </div>
               ))}
-            </div>
+            </div></SearchFirstList>
           ) : (
             <AcademicEmpty
               icon="📆"
@@ -278,44 +331,16 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
               description="Add the first term and keep its dates inside the selected academic year."
               action="Add first term"
               canManage={data.canManage}
-              onAdd={() => setForm("term")}
+              onAdd={() => openForm("term")}
             />
           ))}
         {tab === "grades" &&
           (hierarchy.length ? (
-            <div className="grade-grid">
-              {hierarchy.map((g) => (
-                <article key={g.id}>
-                  <header>
-                    <span>🎓</span>
-                    <div>
-                      <small>{String(g.stage).replace("_", " ")}</small>
-                      <h3>{g.name}</h3>
-                      <p>
-                        {String(g.code)} · Order {String(g.sort_order)}
-                      </p>
-                    </div>
-                  </header>
-                  <div>
-                    {g.classes.length ? (
-                      <>
-                        {g.classes.map((c) => (
-                          <span key={c.id}>{c.name}</span>
-                        ))}
-                      </>
-                    ) : (
-                      <small>No classes linked yet</small>
-                    )}
-                  </div>
-                  <footer>
-                    Promotes to:{" "}
-                    <b>
-                      {String(g.promotion_to_name || "Final level / not set")}
-                    </b>
-                  </footer>
-                </article>
-              ))}
-            </div>
+            <SearchFirstList label="records"><div className="academic-directory-list" role="region" aria-label="Grade levels list" tabIndex={0}>
+              <table><caption className="academic-list-caption">Grade levels</caption><thead><tr><th scope="col">Grade level</th><th scope="col">Code</th><th scope="col">Stage / order</th><th scope="col">Linked classes</th><th scope="col">Promotes to</th><th scope="col">Status</th>{data.canManage&&<th scope="col" className="academic-actions-heading">Actions</th>}</tr></thead><tbody>
+              {hierarchy.map(g=><tr key={g.id}><th scope="row">{g.name}</th><td>{String(g.code)}</td><td>{String(g.stage).replaceAll('_',' ')}<small>Order {String(g.sort_order)}</small></td><td>{g.classes.length?g.classes.map(c=>c.name).join(', '):'No classes linked yet'}</td><td>{String(g.promotion_to_name || "Final level / not set")}</td><td><span className={`academic-list-status ${g.status}`}>{g.status}</span></td>{data.canManage&&<td className="academic-actions-cell">{actions('grade',g)}</td>}</tr>)}
+              </tbody></table>
+            </div></SearchFirstList>
           ) : (
             <AcademicEmpty
               icon="🎓"
@@ -323,12 +348,12 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
               description="Create the school’s grade levels before linking classes and curriculum."
               action="Add first grade level"
               canManage={data.canManage}
-              onAdd={() => setForm("grade")}
+              onAdd={() => openForm("grade")}
             />
           ))}
         {tab === "classes" &&
           (data.classes.length ? (
-            <div className="academic-table">
+            <SearchFirstList label="records"><div className="academic-table">
               <div className="class-row head">
                 <span>Class / batch name</span>
                 <span>Grade level</span>
@@ -336,6 +361,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 <span>Year</span>
                 <span>Students / capacity</span>
                 <span>Sections</span>
+                <span>Actions</span>
               </div>
               {data.classes.map((c) => (
                 <div className="class-row" key={c.id}>
@@ -350,9 +376,10 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                     {String(c.student_count || 0)} / {String(c.capacity || "—")}
                   </span>
                   <span>{String(c.section_count || 0)}</span>
+                  {actions("class", c)}
                 </div>
               ))}
-            </div>
+            </div></SearchFirstList>
           ) : (
             <AcademicEmpty
               icon="🏫"
@@ -360,29 +387,38 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
               description="Add an official class name and optionally connect it to a grade, year and campus."
               action="Add first class / batch"
               canManage={data.canManage}
-              onAdd={() => setForm("class")}
+              onAdd={() => openForm("class")}
             />
           ))}
         {tab === "sections" &&
           (data.sections.length ? (
-            <div className="academic-card-grid">
+            <SearchFirstList label="records"><div className="academic-table">
+              <div className="class-row head">
+                <span>Section name</span>
+                <span>Grade level</span>
+                <span>Class / batch</span>
+                <span>Campus</span>
+                <span>Students / capacity</span>
+                <span>Status</span>
+                <span>Actions</span>
+              </div>
               {data.sections.map((s) => (
-                <article key={s.id}>
-                  <span>👥</span>
-                  <div>
-                    <small>
-                      {String(s.class_name)} · {String(s.campus_name)}
-                    </small>
-                    <h3>{s.name}</h3>
-                    <p>
-                      {String(s.student_count || 0)} students · Capacity{" "}
-                      {String(s.capacity || "not set")}
-                    </p>
-                  </div>
-                  <i className={s.status}>{s.status}</i>
-                </article>
+                <div className="class-row" key={s.id}>
+                  <span>
+                    <b>{s.name}</b>
+                    <small>{String(s.code || "—")}</small>
+                  </span>
+                  <span>{String(s.grade_name || "Unmapped")}</span>
+                  <span>{String(s.class_name)}</span>
+                  <span>{String(s.campus_name)}</span>
+                  <span>
+                    {String(s.student_count || 0)} / {String(s.capacity || "—")}
+                  </span>
+                  <span><i className={s.status}>{s.status}</i></span>
+                  {actions("section", s)}
+                </div>
               ))}
-            </div>
+            </div></SearchFirstList>
           ) : (
             <AcademicEmpty
               icon="👥"
@@ -394,7 +430,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
               }
               action={activeClasses.length ? "Add first section" : undefined}
               canManage={data.canManage}
-              onAdd={() => setForm("section")}
+              onAdd={() => openForm("section")}
             />
           ))}
         {tab === "subjects" && (
@@ -414,7 +450,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 <button
                   className="primary-action"
                   type="button"
-                  onClick={() => setForm("subject")}
+                  onClick={() => openForm("subject")}
                 >
                   ＋ Add subject
                 </button>
@@ -423,39 +459,11 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
               )}
             </div>
             {data.subjects.length ? (
-              <div className="subject-catalog">
-                {data.subjects.map((s) => (
-                  <article
-                    key={s.id}
-                    style={{ borderTopColor: String(s.color) }}
-                  >
-                    <header>
-                      <span style={{ background: String(s.color) }}>
-                        {String(s.code).slice(0, 2)}
-                      </span>
-                      <div>
-                        <small>
-                          {String(s.subject_type)} ·{" "}
-                          {String(s.department || "General")}
-                        </small>
-                        <h3>{s.name}</h3>
-                      </div>
-                    </header>
-                    <p>
-                      {String(s.description || "No subject description added.")}
-                    </p>
-                    <footer>
-                      <b>
-                        {String(s.default_weekly_periods || 5)} periods/week
-                      </b>
-                      <span>
-                        {String(s.mapping_count || 0)} curriculum maps
-                      </span>
-                      <span>{String(s.teacher_count || 0)} teachers</span>
-                    </footer>
-                  </article>
-                ))}
-              </div>
+              <SearchFirstList label="records"><div className="academic-directory-list" role="region" aria-label="Subjects list" tabIndex={0}>
+                <table><caption className="academic-list-caption">Subjects</caption><thead><tr><th scope="col">Subject / code</th><th scope="col">Type / department</th><th scope="col">Description</th><th scope="col">Periods / week</th><th scope="col">Curriculum maps</th><th scope="col">Teachers</th><th scope="col">Status</th>{data.canManageCurriculum&&<th scope="col" className="academic-actions-heading">Actions</th>}</tr></thead><tbody>
+                {data.subjects.map(s=><tr key={s.id}><th scope="row"><span className="subject-list-name"><i aria-hidden="true" style={{background:String(s.color||'#6b587d')}}/>{s.name}</span><small>{String(s.code)}</small></th><td>{String(s.subject_type)}<small>{String(s.department||'General')}</small></td><td>{String(s.description||'No subject description added.')}</td><td>{String(s.default_weekly_periods??5)}</td><td>{String(s.mapping_count||0)}</td><td>{String(s.teacher_count||0)}</td><td><span className={`academic-list-status ${s.status}`}>{s.status}</span></td>{data.canManageCurriculum&&<td className="academic-actions-cell">{actions('subject',s,data.canManageCurriculum)}</td>}</tr>)}
+                </tbody></table>
+              </div></SearchFirstList>
             ) : (
               <div className="academic-empty">
                 <span>📘</span>
@@ -465,7 +473,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                   campus scope and weekly periods.
                 </p>
                 {data.canManageCurriculum && (
-                  <button type="button" onClick={() => setForm("subject")}>
+                  <button type="button" onClick={() => openForm("subject")}>
                     ＋ Add first subject
                   </button>
                 )}
@@ -490,7 +498,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 <button
                   className="primary-action"
                   type="button"
-                  onClick={() => setForm("mapping")}
+                  onClick={() => openForm("mapping")}
                   disabled={!data.subjects.length || !data.grades.length}
                 >
                   ＋ Add curriculum mapping
@@ -500,13 +508,14 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
               )}
             </div>
             {data.curriculumMappings.length ? (
-              <div className="academic-table">
+              <SearchFirstList label="records"><div className="academic-table">
                 <div className="curriculum-row head">
                   <span>Grade / class</span>
                   <span>Subject</span>
                   <span>Year / campus</span>
                   <span>Curriculum source</span>
                   <span>Periods</span>
+                  <span>Actions</span>
                 </div>
                 {data.curriculumMappings.map((m) => (
                   <div className="curriculum-row" key={m.id}>
@@ -540,9 +549,10 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                         {m.is_compulsory ? "Compulsory" : "Optional"}
                       </small>
                     </span>
+                    {actions("mapping", m, data.canManageCurriculum)}
                   </div>
                 ))}
-              </div>
+              </div></SearchFirstList>
             ) : (
               <div className="academic-empty">
                 <span>🗺️</span>
@@ -557,7 +567,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 {data.canManageCurriculum &&
                   data.subjects.length > 0 &&
                   data.grades.length > 0 && (
-                    <button type="button" onClick={() => setForm("mapping")}>
+                    <button type="button" onClick={() => openForm("mapping")}>
                       ＋ Add first mapping
                     </button>
                   )}
@@ -571,24 +581,24 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
           <div className="academic-form">
             <header>
               <div>
-                <small>PHASE 4B</small>
-                <h2>Add {form}</h2>
+                <small>ACADEMIC SETUP</small>
+                <h2>{editing ? "Edit" : "Add"} {form}</h2>
               </div>
-              <button onClick={() => setForm(null)}>×</button>
+              <button onClick={closeForm}>×</button>
             </header>
             {form === "subject" ? (
               <form onSubmit={(e) => submit(e, "create_subject")}>
                 <label>
                   Subject name
-                  <input name="name" required placeholder="English" />
+                  <input name="name" required placeholder="English" defaultValue={String(editing?.name || "")} />
                 </label>
                 <label>
                   Subject code
-                  <input name="code" required placeholder="ENG" />
+                  <input name="code" required placeholder="ENG" defaultValue={String(editing?.code || "")} />
                 </label>
                 <label>
                   Subject type
-                  <select name="subjectType">
+                  <select name="subjectType" defaultValue={String(editing?.subject_type || "academic")}>
                     <option value="academic">Academic</option>
                     <option value="language">Language</option>
                     <option value="religious">Religious</option>
@@ -598,11 +608,11 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Department
-                  <input name="department" placeholder="Languages" />
+                  <input name="department" placeholder="Languages" defaultValue={String(editing?.department || "")} />
                 </label>
                 <label>
                   Campus scope
-                  <select name="campusId">
+                  <select name="campusId" defaultValue={String(editing?.campus_id || "")}>
                     <option value="">All campuses</option>
                     {data.campuses.map((v) => (
                       <option value={v.id} key={v.id}>
@@ -618,27 +628,28 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                     type="number"
                     min="1"
                     max="30"
-                    defaultValue="5"
+                    defaultValue={String(editing?.default_weekly_periods || 5)}
                   />
                 </label>
                 <label>
                   Display color
-                  <input name="color" type="color" defaultValue="#7456de" />
+                  <input name="color" type="color" defaultValue={String(editing?.color || "#7456de")} />
                 </label>
                 <label>
                   Description
                   <input
                     name="description"
                     placeholder="Subject purpose or scope"
+                    defaultValue={String(editing?.description || "")}
                   />
                 </label>
-                <button>Save subject</button>
+                <button>{editing ? "Update subject" : "Save subject"}</button>
               </form>
             ) : form === "mapping" ? (
               <form onSubmit={(e) => submit(e, "create_mapping")}>
                 <label>
                   Academic year
-                  <select name="academicYearId" required>
+                  <select name="academicYearId" required defaultValue={String(editing?.academic_year_id || current?.id || "")}>
                     {data.academicYears.map((v) => (
                       <option value={v.id} key={v.id}>
                         {v.name}
@@ -648,9 +659,9 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Grade level
-                  <select name="gradeLevelId" required>
+                  <select name="gradeLevelId" required defaultValue={String(editing?.grade_level_id || "")}>
                     <option value="">Select grade</option>
-                    {data.grades.map((v) => (
+                    {activeGrades.map((v) => (
                       <option value={v.id} key={v.id}>
                         {v.name}
                       </option>
@@ -659,7 +670,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Class scope
-                  <select name="classId">
+                  <select name="classId" defaultValue={String(editing?.class_id || "")}>
                     <option value="">All classes in grade</option>
                     {activeClasses.map((v) => (
                       <option value={v.id} key={v.id}>
@@ -670,7 +681,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Campus scope
-                  <select name="campusId">
+                  <select name="campusId" defaultValue={String(editing?.campus_id || "")}>
                     <option value="">All campuses</option>
                     {data.campuses.map((v) => (
                       <option value={v.id} key={v.id}>
@@ -681,7 +692,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Subject
-                  <select name="subjectId" required>
+                  <select name="subjectId" required defaultValue={String(editing?.subject_id || "")}>
                     <option value="">Select subject</option>
                     {data.subjects
                       .filter((v) => v.status === "active")
@@ -699,7 +710,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                     type="number"
                     min="1"
                     max="30"
-                    defaultValue="5"
+                    defaultValue={String(editing?.weekly_periods || 5)}
                   />
                 </label>
                 <label>
@@ -707,6 +718,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                   <input
                     name="curriculumSource"
                     placeholder="CGP KS2 / IXL UK"
+                    defaultValue={String(editing?.curriculum_source || "")}
                   />
                 </label>
                 <label>
@@ -714,19 +726,20 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                   <input
                     name="curriculumReference"
                     placeholder="Framework, book or syllabus reference"
+                    defaultValue={String(editing?.curriculum_reference || "")}
                   />
                 </label>
                 <label className="academic-check">
-                  <input name="isCompulsory" type="checkbox" defaultChecked />{" "}
+                  <input name="isCompulsory" type="checkbox" defaultChecked={editing ? Boolean(editing.is_compulsory) : true} />{" "}
                   Compulsory subject
                 </label>
-                <button>Save curriculum mapping</button>
+                <button>{editing ? "Update curriculum mapping" : "Save curriculum mapping"}</button>
               </form>
             ) : form === "term" ? (
               <form onSubmit={(e) => submit(e, "create_term")}>
                 <label>
                   Academic year
-                  <select name="academicYearId" required>
+                  <select name="academicYearId" required defaultValue={String(editing?.academic_year_id || current?.id || "")}>
                     {data.academicYears.map((v) => (
                       <option value={v.id} key={v.id}>
                         {v.name}
@@ -736,11 +749,11 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Term name
-                  <input name="name" required placeholder="Term 1" />
+                  <input name="name" required placeholder="Term 1" defaultValue={String(editing?.name || "")} />
                 </label>
                 <label>
                   Code
-                  <input name="code" required placeholder="T1" />
+                  <input name="code" required placeholder="T1" defaultValue={String(editing?.code || "")} />
                 </label>
                 <label>
                   Display order
@@ -748,32 +761,32 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                     name="sortOrder"
                     type="number"
                     min="0"
-                    defaultValue="1"
+                    defaultValue={String(editing?.sort_order ?? 1)}
                   />
                 </label>
                 <label>
                   Starts on
-                  <input name="startsOn" type="date" required />
+                  <input name="startsOn" type="date" required defaultValue={String(editing?.starts_on || "")} />
                 </label>
                 <label>
                   Ends on
-                  <input name="endsOn" type="date" required />
+                  <input name="endsOn" type="date" required defaultValue={String(editing?.ends_on || "")} />
                 </label>
-                <button>Save term</button>
+                <button>{editing ? "Update term" : "Save term"}</button>
               </form>
             ) : form === "grade" ? (
               <form onSubmit={(e) => submit(e, "create_grade")}>
                 <label>
                   Grade-level name
-                  <input name="name" required placeholder="Grade 1" />
+                  <input name="name" required placeholder="Grade 1" defaultValue={String(editing?.name || "")} />
                 </label>
                 <label>
                   Code
-                  <input name="code" required placeholder="G1" />
+                  <input name="code" required placeholder="G1" defaultValue={String(editing?.code || "")} />
                 </label>
                 <label>
                   Stage
-                  <select name="stage">
+                  <select name="stage" defaultValue={String(editing?.stage || "early_years")}>
                     <option value="early_years">Early years</option>
                     <option value="primary">Primary</option>
                     <option value="middle">Middle</option>
@@ -786,27 +799,27 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                     name="sortOrder"
                     type="number"
                     min="0"
-                    defaultValue="1"
+                    defaultValue={String(editing?.sort_order ?? 1)}
                   />
                 </label>
                 <label>
                   Promotes to
-                  <select name="promotionToGradeId">
+                  <select name="promotionToGradeId" defaultValue={String(editing?.promotion_to_grade_id || "")}>
                     <option value="">Final / decide later</option>
-                    {data.grades.map((v) => (
+                    {activeGrades.filter((v) => v.id !== editing?.id).map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.name}
                       </option>
                     ))}
                   </select>
                 </label>
-                <button>Save grade</button>
+                <button>{editing ? "Update grade" : "Save grade"}</button>
               </form>
             ) : form === "section" ? (
               <form onSubmit={(e) => submit(e, "create_section")}>
                 <label>
                   Class
-                  <select name="classId" required>
+                  <select name="classId" required defaultValue={String(editing?.class_id || "")}>
                     {activeClasses.map((v) => (
                       <option value={v.id} key={v.id}>
                         {v.name}
@@ -816,7 +829,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Campus
-                  <select name="campusId" required>
+                  <select name="campusId" required defaultValue={String(editing?.campus_id || "")}>
                     {data.campuses.map((v) => (
                       <option value={v.id} key={v.id}>
                         {v.name}
@@ -826,31 +839,31 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Section name
-                  <input name="name" required placeholder="Section A" />
+                  <input name="name" required placeholder="Section A" defaultValue={String(editing?.name || "")} />
                 </label>
                 <label>
                   Code
-                  <input name="code" required placeholder="A" />
+                  <input name="code" required placeholder="A" defaultValue={String(editing?.code || "")} />
                 </label>
                 <label>
                   Capacity
-                  <input name="capacity" type="number" min="1" />
+                  <input name="capacity" type="number" min="1" defaultValue={String(editing?.capacity || "")} />
                 </label>
-                <button>Save section</button>
+                <button>{editing ? "Update section" : "Save section"}</button>
               </form>
             ) : (
               <form onSubmit={(e) => submit(e, "create_class")}>
                 <label>
                   Class / batch name
-                  <input name="name" required placeholder="Reception 1" />
+                  <input name="name" required placeholder="Reception 1" defaultValue={String(editing?.name || "")} />
                 </label>
                 <label>
                   Code
-                  <input name="code" required placeholder="R1" />
+                  <input name="code" required placeholder="R1" defaultValue={String(editing?.code || "")} />
                 </label>
                 <label>
                   Academic year
-                  <select name="academicYearId">
+                  <select name="academicYearId" defaultValue={String(editing?.academic_year_id || "")}>
                     <option value="">All years</option>
                     {data.academicYears.map((v) => (
                       <option value={v.id} key={v.id}>
@@ -861,9 +874,9 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Grade level
-                  <select name="gradeLevelId">
+                  <select name="gradeLevelId" defaultValue={String(editing?.grade_level_id || "")}>
                     <option value="">Map later</option>
-                    {data.grades.map((v) => (
+                    {activeGrades.map((v) => (
                       <option value={v.id} key={v.id}>
                         {v.name}
                       </option>
@@ -872,7 +885,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Campus
-                  <select name="campusId">
+                  <select name="campusId" defaultValue={String(editing?.campus_id || "")}>
                     <option value="">School-wide</option>
                     {data.campuses.map((v) => (
                       <option value={v.id} key={v.id}>
@@ -883,7 +896,7 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                 </label>
                 <label>
                   Capacity
-                  <input name="capacity" type="number" min="1" />
+                  <input name="capacity" type="number" min="1" defaultValue={String(editing?.capacity || "")} />
                 </label>
                 <label>
                   Display order
@@ -891,10 +904,10 @@ export default function AcademicsPanel({ data, initialTab = "years" }: { data: A
                     name="sortOrder"
                     type="number"
                     min="0"
-                    defaultValue="1"
+                    defaultValue={String(editing?.sort_order ?? 1)}
                   />
                 </label>
-                <button>Save class</button>
+                <button>{editing ? "Update class" : "Save class"}</button>
               </form>
             )}
           </div>

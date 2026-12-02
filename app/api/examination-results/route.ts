@@ -1,3 +1,4 @@
+import {teachingOnly,teachingScopes,coversTeaching} from '../../../lib/teaching-scope';
 import { env } from "cloudflare:workers";
 import { authorize, requireCampusAccess } from "../../../lib/authorization";
 import { enforceRateLimit, requireSameOrigin, safeMetadata } from "../../../lib/security";
@@ -17,13 +18,21 @@ export async function GET(request: Request) {
     SELECT a.*,c.name class_name,se.name section_name,s.name subject_name,t.name term_name,y.name academic_year_name,
       u1.display_name submitted_by_name,u2.display_name approved_by_name,u3.display_name published_by_name,
       count(m.id) marked_count,sum(CASE WHEN m.is_passing=1 THEN 1 ELSE 0 END) passed_count,
-      sum(CASE WHEN m.is_absent=1 THEN 1 ELSE 0 END) absent_count,round(avg(m.percentage),2) class_average
+      sum(CASE WHEN m.is_absent=1 THEN 1 ELSE 0 END) absent_count,round(avg(m.percentage),2) class_average,
+      (SELECT count(*) FROM enrollments e2 JOIN students s2 ON s2.id=e2.student_id AND s2.organization_id=e2.organization_id
+        WHERE e2.organization_id=a.organization_id AND e2.campus_id=a.campus_id AND e2.academic_year_id=a.academic_year_id
+          AND e2.class_id=a.class_id AND (a.section_id IS NULL OR a.section_id='' OR e2.section_id=a.section_id)
+          AND e2.status='active' AND s2.enrollment_status='active') eligible_count
     FROM assessments a JOIN classes c ON c.id=a.class_id LEFT JOIN sections se ON se.id=a.section_id
     JOIN subjects s ON s.id=a.subject_id LEFT JOIN academic_terms t ON t.id=a.term_id JOIN academic_years y ON y.id=a.academic_year_id
     LEFT JOIN users u1 ON u1.id=a.submitted_by LEFT JOIN users u2 ON u2.id=a.approved_by LEFT JOIN users u3 ON u3.id=a.published_by
     LEFT JOIN assessment_marks m ON m.assessment_id=a.id AND m.organization_id=a.organization_id
     WHERE a.organization_id=?1 AND a.campus_id=?2 GROUP BY a.id ORDER BY a.assessment_date DESC,a.title
   `).bind(auth.organizationId, campusId).all();
+  if(teachingOnly(auth)){
+    const scopes=await teachingScopes(env.DB,auth);
+    assessments.results=assessments.results.filter(row=>coversTeaching(scopes,row));
+  }
   let roster: unknown[] = [];
   if (assessmentId) {
     const owned = assessments.results.some((v) => String(v.id) === assessmentId);
@@ -54,11 +63,17 @@ export async function POST(request: Request) {
   const permission = action === "submit" ? "marks.enter" : action === "approve" || action === "return" ? "results.approve" : "results.publish";
   if (!auth.permissions.has(permission)) return Response.json({ error: "You do not have permission for this result action." }, { status: 403 });
   const denied = await requireCampusAccess(auth, campusId, permission); if (denied) return denied;
-  const assessment = await env.DB.prepare("SELECT a.*,count(m.id) marked_count FROM assessments a LEFT JOIN assessment_marks m ON m.assessment_id=a.id AND m.organization_id=a.organization_id WHERE a.id=?1 AND a.organization_id=?2 AND a.campus_id=?3 GROUP BY a.id")
+  const assessment = await env.DB.prepare(`SELECT a.*,count(m.id) marked_count,
+      (SELECT count(*) FROM enrollments e JOIN students s ON s.id=e.student_id AND s.organization_id=e.organization_id
+        WHERE e.organization_id=a.organization_id AND e.campus_id=a.campus_id AND e.academic_year_id=a.academic_year_id
+          AND e.class_id=a.class_id AND (a.section_id IS NULL OR a.section_id='' OR e.section_id=a.section_id)
+          AND e.status='active' AND s.enrollment_status='active') eligible_count
+    FROM assessments a LEFT JOIN assessment_marks m ON m.assessment_id=a.id AND m.organization_id=a.organization_id
+    WHERE a.id=?1 AND a.organization_id=?2 AND a.campus_id=?3 GROUP BY a.id`)
     .bind(assessmentId, auth.organizationId, campusId).first<Record<string, unknown>>();
   if (!assessment) return Response.json({ error: "Assessment not found." }, { status: 404 });
   const transitions: Record<string, { from: string[]; to: string; fields: string }> = {
-    submit: { from: ["marks_entered"], to: "submitted", fields: "submitted_by=?1,submitted_at=unixepoch()*1000" },
+    submit: { from: ["draft", "marks_entered"], to: "submitted", fields: "submitted_by=?1,submitted_at=unixepoch()*1000" },
     approve: { from: ["submitted"], to: "approved", fields: "approved_by=?1,approved_at=unixepoch()*1000,approval_remarks=?5" },
     publish: { from: ["approved"], to: "published", fields: "published_by=?1,published_at=unixepoch()*1000" },
     unpublish: { from: ["published"], to: "approved", fields: "published_by=NULL,published_at=NULL,approval_remarks=?5" },
@@ -66,7 +81,8 @@ export async function POST(request: Request) {
   };
   const transition = transitions[action];
   if (!transition || !transition.from.includes(String(assessment.status))) return Response.json({ error: `This result cannot be ${action}ed from its current status.` }, { status: 409 });
-  if (action === "submit" && Number(assessment.marked_count) < 1) return Response.json({ error: "Enter and calculate student marks before submission." }, { status: 409 });
+  if (action === "submit" && (Number(assessment.eligible_count) < 1 || Number(assessment.marked_count) < Number(assessment.eligible_count)))
+    return Response.json({ error: `${Math.max(0, Number(assessment.eligible_count)-Number(assessment.marked_count))} student result(s) are still pending. Enter marks or mark them absent before submission.` }, { status: 409 });
   const publicationId = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare(`UPDATE assessments SET status=?4,${transition.fields},updated_at=unixepoch()*1000 WHERE id=?2 AND organization_id=?3 AND campus_id=?6`).bind(auth.userId, assessmentId, auth.organizationId, transition.to, remarks, campusId),

@@ -10,7 +10,14 @@ const clean = (v: unknown, n = 100) =>
 const date = /^\d{4}-\d{2}-\d{2}$/;
 async function owned(
   table:
-    "academic_years" | "campuses" | "grade_levels" | "classes" | "subjects",
+    | "academic_years"
+    | "academic_terms"
+    | "campuses"
+    | "grade_levels"
+    | "classes"
+    | "sections"
+    | "subjects"
+    | "curriculum_mappings",
   id: string,
   org: string,
 ) {
@@ -70,7 +77,7 @@ export async function GET() {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT s.*,cl.name class_name,c.name campus_name,(SELECT count(*) FROM enrollments e WHERE e.section_id=s.id AND e.status='active') student_count FROM sections s JOIN classes cl ON cl.id=s.class_id JOIN campuses c ON c.id=s.campus_id WHERE s.organization_id=?1 ORDER BY cl.sort_order,s.name",
+      "SELECT s.*,cl.name class_name,g.name grade_name,c.name campus_name,(SELECT count(*) FROM enrollments e WHERE e.section_id=s.id AND e.status='active') student_count FROM sections s JOIN classes cl ON cl.id=s.class_id AND cl.organization_id=s.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id JOIN campuses c ON c.id=s.campus_id WHERE s.organization_id=?1 ORDER BY g.sort_order,cl.sort_order,s.name",
     )
       .bind(auth.organizationId)
       .all(),
@@ -372,7 +379,7 @@ export async function POST(request: Request) {
           source,
           reference,
           periods,
-          b?.isCompulsory === false ? 0 : 1,
+          b?.isCompulsory ? 1 : 0,
           auth.userId,
         )
         .run();
@@ -403,38 +410,111 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const same = requireSameOrigin(request);
   if (same) return same;
-  const auth = await authorize("academics.manage");
-  if (!auth)
-    return Response.json({ error: "Permission denied." }, { status: 403 });
   const b = (await request.json().catch(() => null)) as Record<
       string,
       unknown
     > | null,
+    action = clean(b?.action, 30),
     id = clean(b?.id),
     entity = clean(b?.entity, 20),
     status = clean(b?.status, 12);
+  const targetEntity = entity || action.replace("update_", ""),
+    curriculumAction = ["subject", "mapping"].includes(targetEntity),
+    auth = await authorize(
+      curriculumAction ? "curriculum.manage" : "academics.manage",
+    );
+  if (!auth)
+    return Response.json({ error: "Permission denied." }, { status: 403 });
   const map = {
       term: ["academic_terms", "academic_term"],
       grade: ["grade_levels", "grade_level"],
       class: ["classes", "class"],
       section: ["sections", "section"],
+      subject: ["subjects", "subject"],
+      mapping: ["curriculum_mappings", "curriculum_mapping"],
     } as const,
-    item = map[entity as keyof typeof map];
-  if (!item || !["active", "inactive", "archived"].includes(status))
-    return Response.json({ error: "Invalid status update." }, { status: 400 });
-  const result = await env.DB.prepare(
-    `UPDATE ${item[0]} SET status=?1,updated_at=?2 WHERE id=?3 AND organization_id=?4`,
-  )
-    .bind(status, Date.now(), id, auth.organizationId)
-    .run();
-  if (!result.meta.changes)
+    item = map[targetEntity as keyof typeof map];
+  if (!item || !id)
+    return Response.json({ error: "Invalid record request." }, { status: 400 });
+  const current = await owned(item[0], id, auth.organizationId);
+  if (!current)
     return Response.json({ error: "Record not found." }, { status: 404 });
-  await audit(
-    auth.organizationId,
-    auth.userId,
-    `academic.${entity}.${status}`,
-    item[1],
-    id,
-  );
-  return Response.json({ ok: true });
+
+  try {
+    if (action.startsWith("update_")) {
+      if (targetEntity === "term") {
+        const yearId = clean(b?.academicYearId),
+          name = clean(b?.name),
+          code = clean(b?.code, 20).toUpperCase(),
+          starts = clean(b?.startsOn, 10),
+          ends = clean(b?.endsOn, 10),
+          order = Math.max(0, Number(b?.sortOrder) || 0),
+          year = await owned("academic_years", yearId, auth.organizationId);
+        if (!year || !name || !code || !date.test(starts) || !date.test(ends) || starts > ends || starts < String(year.starts_on) || ends > String(year.ends_on))
+          return Response.json({ error: "Enter valid term dates within the academic year." }, { status: 400 });
+        await env.DB.prepare("UPDATE academic_terms SET academic_year_id=?1,name=?2,code=?3,starts_on=?4,ends_on=?5,sort_order=?6,updated_at=unixepoch()*1000 WHERE id=?7 AND organization_id=?8")
+          .bind(yearId, name, code, starts, ends, order, id, auth.organizationId).run();
+      } else if (targetEntity === "grade") {
+        const name = clean(b?.name), code = clean(b?.code, 20).toUpperCase(), stage = clean(b?.stage, 20), order = Math.max(0, Number(b?.sortOrder) || 0), promotion = clean(b?.promotionToGradeId) || null;
+        if (!name || !code || !["early_years", "primary", "middle", "secondary"].includes(stage) || promotion === id || (promotion && !(await owned("grade_levels", promotion, auth.organizationId))))
+          return Response.json({ error: "Enter a valid grade level and promotion path." }, { status: 400 });
+        await env.DB.prepare("UPDATE grade_levels SET name=?1,code=?2,stage=?3,sort_order=?4,promotion_to_grade_id=?5,updated_at=unixepoch()*1000 WHERE id=?6 AND organization_id=?7")
+          .bind(name, code, stage, order, promotion, id, auth.organizationId).run();
+      } else if (targetEntity === "class") {
+        const name = clean(b?.name), code = clean(b?.code, 20).toUpperCase(), campusId = clean(b?.campusId) || null, yearId = clean(b?.academicYearId) || null, gradeId = clean(b?.gradeLevelId) || null, capacity = Math.max(0, Number(b?.capacity) || 0), order = Math.max(0, Number(b?.sortOrder) || 0);
+        if (!name || !code || (campusId && !(await owned("campuses", campusId, auth.organizationId))) || (yearId && !(await owned("academic_years", yearId, auth.organizationId))) || (gradeId && !(await owned("grade_levels", gradeId, auth.organizationId))))
+          return Response.json({ error: "Select valid school-owned academic values." }, { status: 400 });
+        const mismatchedSections = campusId ? await env.DB.prepare("SELECT count(*) count FROM sections WHERE organization_id=?1 AND class_id=?2 AND campus_id<>?3 AND status='active'").bind(auth.organizationId, id, campusId).first<{count:number}>() : null;
+        if (Number(mismatchedSections?.count || 0) > 0)
+          return Response.json({ error: "Move or archive the class sections before changing its campus." }, { status: 409 });
+        await env.DB.prepare("UPDATE classes SET name=?1,code=?2,campus_id=?3,academic_year_id=?4,grade_level_id=?5,capacity=?6,sort_order=?7,updated_at=unixepoch()*1000 WHERE id=?8 AND organization_id=?9")
+          .bind(name, code, campusId, yearId, gradeId, capacity || null, order, id, auth.organizationId).run();
+      } else if (targetEntity === "section") {
+        const name = clean(b?.name), code = clean(b?.code, 20).toUpperCase(), classId = clean(b?.classId), campusId = clean(b?.campusId), capacity = Math.max(0, Number(b?.capacity) || 0), schoolClass = await owned("classes", classId, auth.organizationId), campus = await owned("campuses", campusId, auth.organizationId);
+        if (!name || !code || !schoolClass || !campus || (schoolClass.campus_id && schoolClass.campus_id !== campusId))
+          return Response.json({ error: "Section campus must match its class." }, { status: 400 });
+        await env.DB.prepare("UPDATE sections SET class_id=?1,campus_id=?2,name=?3,code=?4,capacity=?5,updated_at=unixepoch()*1000 WHERE id=?6 AND organization_id=?7")
+          .bind(classId, campusId, name, code, capacity || null, id, auth.organizationId).run();
+      } else if (targetEntity === "subject") {
+        const name = clean(b?.name), code = clean(b?.code, 20).toUpperCase(), campusId = clean(b?.campusId) || null, type = clean(b?.subjectType, 20), department = clean(b?.department, 60) || null, description = clean(b?.description, 500) || null, periods = Math.max(1, Math.min(30, Number(b?.defaultWeeklyPeriods) || 5)), color = clean(b?.color, 10) || "#7456de";
+        if (!name || !code || !["academic", "language", "religious", "activity", "technology"].includes(type) || !/^#[0-9a-fA-F]{6}$/.test(color) || (campusId && !(await owned("campuses", campusId, auth.organizationId))))
+          return Response.json({ error: "Enter valid subject information." }, { status: 400 });
+        await env.DB.prepare("UPDATE subjects SET campus_id=?1,name=?2,code=?3,subject_type=?4,color=?5,description=?6,department=?7,default_weekly_periods=?8,updated_at=unixepoch()*1000 WHERE id=?9 AND organization_id=?10")
+          .bind(campusId, name, code, type, color, description, department, periods, id, auth.organizationId).run();
+      } else if (targetEntity === "mapping") {
+        const yearId = clean(b?.academicYearId), campusId = clean(b?.campusId) || null, gradeId = clean(b?.gradeLevelId), classId = clean(b?.classId) || null, subjectId = clean(b?.subjectId), source = clean(b?.curriculumSource, 100) || null, reference = clean(b?.curriculumReference, 300) || null, periods = Math.max(1, Math.min(30, Number(b?.weeklyPeriods) || 5));
+        const [year, grade, subject, schoolClass, campus] = await Promise.all([owned("academic_years", yearId, auth.organizationId), owned("grade_levels", gradeId, auth.organizationId), owned("subjects", subjectId, auth.organizationId), classId ? owned("classes", classId, auth.organizationId) : null, campusId ? owned("campuses", campusId, auth.organizationId) : null]);
+        if (!year || !grade || !subject || (classId && !schoolClass) || (campusId && !campus) || (schoolClass?.grade_level_id && schoolClass.grade_level_id !== gradeId) || (schoolClass?.campus_id && campusId && schoolClass.campus_id !== campusId))
+          return Response.json({ error: "Select a valid school-owned curriculum scope." }, { status: 400 });
+        await env.DB.prepare("UPDATE curriculum_mappings SET academic_year_id=?1,campus_id=?2,grade_level_id=?3,class_id=?4,subject_id=?5,curriculum_source=?6,curriculum_reference=?7,weekly_periods=?8,is_compulsory=?9,updated_at=unixepoch()*1000 WHERE id=?10 AND organization_id=?11")
+          .bind(yearId, campusId, gradeId, classId, subjectId, source, reference, periods, b?.isCompulsory ? 1 : 0, id, auth.organizationId).run();
+      }
+      await audit(auth.organizationId, auth.userId, `${curriculumAction ? "curriculum" : "academic"}.${targetEntity}.update`, item[1], id, clean(current.campus_id) || null);
+      return Response.json({ ok: true });
+    }
+
+    if (!["active", "archived"].includes(status))
+      return Response.json({ error: "Invalid status update." }, { status: 400 });
+    if (status === "archived") {
+      const dependencyQueries: Partial<Record<keyof typeof map, string>> = {
+        term: "SELECT count(*) count FROM assessments WHERE organization_id=?1 AND term_id=?2 AND status<>'archived'",
+        grade: "SELECT (SELECT count(*) FROM classes WHERE organization_id=?1 AND grade_level_id=?2 AND status='active')+(SELECT count(*) FROM curriculum_mappings WHERE organization_id=?1 AND grade_level_id=?2 AND status='active') count",
+        class: "SELECT (SELECT count(*) FROM enrollments WHERE organization_id=?1 AND class_id=?2 AND status='active')+(SELECT count(*) FROM teacher_subject_assignments WHERE organization_id=?1 AND class_id=?2 AND status='active') count",
+        section: "SELECT (SELECT count(*) FROM enrollments WHERE organization_id=?1 AND section_id=?2 AND status='active')+(SELECT count(*) FROM teacher_subject_assignments WHERE organization_id=?1 AND section_id=?2 AND status='active') count",
+        subject: "SELECT (SELECT count(*) FROM curriculum_mappings WHERE organization_id=?1 AND subject_id=?2 AND status='active')+(SELECT count(*) FROM teacher_subject_assignments WHERE organization_id=?1 AND subject_id=?2 AND status='active') count",
+      };
+      const dependencyQuery = dependencyQueries[targetEntity as keyof typeof map];
+      if (dependencyQuery) {
+        const dependency = await env.DB.prepare(dependencyQuery).bind(auth.organizationId, id).first<{count:number}>();
+        if (Number(dependency?.count || 0) > 0)
+          return Response.json({ error: "This record is still in use. Archive or reassign its active linked records first." }, { status: 409 });
+      }
+    }
+    await env.DB.prepare(`UPDATE ${item[0]} SET status=?1,updated_at=unixepoch()*1000 WHERE id=?2 AND organization_id=?3`)
+      .bind(status, id, auth.organizationId).run();
+    await audit(auth.organizationId, auth.userId, `${curriculumAction ? "curriculum" : "academic"}.${targetEntity}.${status === "archived" ? "archive" : "restore"}`, item[1], id, clean(current.campus_id) || null);
+    return Response.json({ ok: true });
+  } catch (e) {
+    return Response.json({ error: e instanceof Error && e.message.includes("UNIQUE") ? "That code already exists in this scope." : "Unable to update academic structure." }, { status: 400 });
+  }
 }

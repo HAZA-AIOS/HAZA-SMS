@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { authorize, requireCampusAccess } from "../../../../../lib/authorization";
 import { enforceRateLimit, requireSameOrigin } from "../../../../../lib/security";
+import { getStudentCampusDues, totalStudentCampusDues } from "../../../../../lib/student-financial-clearance";
 
 export const dynamic="force-dynamic";
 const clean=(value:unknown,length=300)=>typeof value==="string"?value.trim().slice(0,length):"";
@@ -20,10 +21,21 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
     const [year,campus,schoolClass]=await Promise.all([env.DB.prepare("SELECT id FROM academic_years WHERE id=?1 AND organization_id=?2").bind(academicYearId,auth.organizationId).first(),env.DB.prepare("SELECT id FROM campuses WHERE id=?1 AND organization_id=?2 AND status='active'").bind(campusId,auth.organizationId).first(),env.DB.prepare("SELECT id FROM classes WHERE id=?1 AND organization_id=?2 AND (campus_id IS NULL OR campus_id=?3) AND status='active'").bind(classId,auth.organizationId,campusId).first()]);if(!year||!campus||!schoolClass)return Response.json({error:"Select valid school enrollment values."},{status:400});
     const targetDenied=await requireCampusAccess(auth,campusId,"student.enrollment.target");if(targetDenied)return targetDenied;
     if(sectionId){const section=await env.DB.prepare("SELECT id FROM sections WHERE id=?1 AND organization_id=?2 AND campus_id=?3 AND class_id=?4 AND status='active'").bind(sectionId,auth.organizationId,campusId,classId).first();if(!section)return Response.json({error:"Select a valid section."},{status:400});}
+    const sourceCampusId=current?.campus_id??student.home_campus_id;
+    if(campusId!==sourceCampusId){
+      const dues=await getStudentCampusDues(auth.organizationId,sourceCampusId,[studentId]),outstanding=totalStudentCampusDues(dues);
+      if(outstanding>0){
+        await env.DB.prepare("INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome,metadata_json) VALUES (?1,?2,?3,?4,'student.transfer.blocked_dues','student',?5,'denied',?6)").bind(crypto.randomUUID(),auth.organizationId,sourceCampusId,auth.userId,studentId,JSON.stringify({destinationCampusId:campusId,outstanding,openingBalance:dues[0]?.openingBalance??0,invoiceBalance:dues[0]?.invoiceBalance??0,openInvoices:dues[0]?.openInvoices??0})).run();
+        return Response.json({error:`Campus transfer blocked. Clear the student's outstanding balance of Rs. ${outstanding.toLocaleString("en-PK")} in the current campus first.`,financialClearance:{cleared:false,outstanding,dues:dues[0]}},{status:409});
+      }
+    }
     toCampusId=campusId;toClassId=classId;
     if(action==="transfer"){
       if(!current)return Response.json({error:"The student has no active enrollment to transfer."},{status:409});enrollmentId=current.id;statements.push(env.DB.prepare("UPDATE enrollments SET campus_id=?1,class_id=?2,section_id=?3,roll_number=?4,updated_at=unixepoch()*1000 WHERE id=?5 AND organization_id=?6").bind(campusId,classId,sectionId||null,rollNumber||null,current.id,auth.organizationId));
+    }else if(action==="place"&&current?.academic_year_id===academicYearId){
+      enrollmentId=current.id;statements.push(env.DB.prepare("UPDATE enrollments SET campus_id=?1,class_id=?2,section_id=?3,roll_number=?4,status='active',ended_on=NULL,updated_at=unixepoch()*1000 WHERE id=?5 AND organization_id=?6").bind(campusId,classId,sectionId||null,rollNumber||null,current.id,auth.organizationId));
     }else{
+      if(action==="promote"&&current?.academic_year_id===academicYearId)return Response.json({error:"Promotion must move the student to a different academic year. Use Place / enroll to correct the current class."},{status:409});
       if(current)statements.push(env.DB.prepare("UPDATE enrollments SET status='completed',ended_on=?1,updated_at=unixepoch()*1000 WHERE id=?2 AND organization_id=?3").bind(effectiveOn,current.id,auth.organizationId));enrollmentId=crypto.randomUUID();statements.push(env.DB.prepare("INSERT INTO enrollments (id,organization_id,student_id,academic_year_id,campus_id,class_id,section_id,roll_number,status,enrolled_on) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'active',?9)").bind(enrollmentId,auth.organizationId,studentId,academicYearId,campusId,classId,sectionId||null,rollNumber||null,effectiveOn));
     }
     statements.push(env.DB.prepare("UPDATE students SET home_campus_id=?1,enrollment_status='active',updated_at=unixepoch()*1000 WHERE id=?2 AND organization_id=?3").bind(campusId,studentId,auth.organizationId));

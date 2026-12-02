@@ -1,6 +1,8 @@
+import {campusAdministratorPermissions} from "./campus-administrator-permissions";
+import {teacherPermissions,studentPermissions,parentPermissions} from './teacher-permissions';
 import { env } from "cloudflare:workers";
 import { cookies } from "next/headers";
-import { getChatGPTUser } from "../app/chatgpt-auth";
+import { getApplicationIdentity } from "./managed-auth";
 import { organizationAllowsDashboard } from "./subscriptions";
 
 export type OrganizationChoice = {
@@ -20,21 +22,34 @@ export type AuthzContext = {
   allowedCampusIds: Set<string>;
   activeCampusId: string | null;
   campuses: CampusChoice[];
+  displayName: string;
+  phone: string | null;
+  avatarAssetId: string | null;
+  identityProvider: "chatgpt" | "managed";
+  managedAccountId: string | null;
+  mustChangePassword: boolean;
+  linkedStudentId: string | null;
+  linkedGuardianId: string | null;
+  linkedStaffId: string | null;
+  personalStaff?: boolean;
+  attendanceDeviceAdminCampuses?: ReadonlySet<string>;
+  personalStudent?: boolean;
+  personalParent?: boolean;
 };
 
 async function identityMemberships(
-  email: string,
+  userId: string,
 ): Promise<OrganizationChoice[]> {
   const rows = await env.DB.prepare(
     `
     SELECT om.id membership_id,om.organization_id,o.name school_name
     FROM users u JOIN organization_memberships om ON om.user_id=u.id AND om.status='active'
     JOIN organizations o ON o.id=om.organization_id AND o.status='active'
-    WHERE lower(u.email)=lower(?1)
+    WHERE u.id=?1
     ORDER BY o.name,om.organization_id
   `,
   )
-    .bind(email)
+    .bind(userId)
     .all<{
       membership_id: string;
       organization_id: string;
@@ -48,30 +63,30 @@ async function identityMemberships(
 }
 
 export async function getOrganizationChoices(): Promise<OrganizationChoice[]> {
-  const identity = await getChatGPTUser();
+  const identity = await getApplicationIdentity();
   if (!identity || !env.DB) return [];
-  return identityMemberships(identity.email);
+  const userId = identity.userId ?? (await env.DB.prepare("SELECT id FROM users WHERE lower(email)=lower(?1) AND status='active'").bind(identity.email).first<{id:string}>())?.id;
+  return userId ? identityMemberships(userId) : [];
 }
 
 export async function authorize(
   required?: string,
   options: { allowInactiveSubscription?: boolean } = {},
 ): Promise<AuthzContext | null> {
-  const identity = await getChatGPTUser();
+  const identity = await getApplicationIdentity();
   if (!identity || !env.DB) return null;
-  const user = await env.DB.prepare(
-    "SELECT id FROM users WHERE lower(email)=lower(?1) AND status='active'",
-  )
-    .bind(identity.email)
-    .first<{ id: string }>();
+  const user = identity.userId
+    ? await env.DB.prepare("SELECT id,display_name,phone,avatar_asset_id FROM users WHERE id=?1 AND status='active'").bind(identity.userId).first<{ id: string; display_name: string; phone: string | null; avatar_asset_id: string | null }>()
+    : await env.DB.prepare("SELECT id,display_name,phone,avatar_asset_id FROM users WHERE lower(email)=lower(?1) AND status='active'").bind(identity.email).first<{ id: string; display_name: string; phone: string | null; avatar_asset_id: string | null }>();
   if (!user) return null;
-  const memberships = await identityMemberships(identity.email);
+  const memberships = await identityMemberships(user.id);
   const cookieStore = await cookies();
   const selectedOrganization = cookieStore.get(
     "sms_active_organization",
   )?.value;
-  const member =
-    memberships.length === 1
+  const member = identity.organizationId
+    ? memberships.find((item) => item.organizationId === identity.organizationId)
+    : memberships.length === 1
       ? memberships[0]
       : memberships.find(
           (item) => item.organizationId === selectedOrganization,
@@ -80,19 +95,22 @@ export async function authorize(
   if (!options.allowInactiveSubscription && !(await organizationAllowsDashboard(member.organizationId))) return null;
   const rows = await env.DB.prepare(
     `
-    SELECT DISTINCT p.code,r.scope,mr.campus_id FROM membership_roles mr
+    SELECT DISTINCT p.code,r.scope,mr.campus_id,r.key role_key FROM membership_roles mr
     JOIN roles r ON r.id=mr.role_id AND (r.organization_id=?1 OR r.organization_id IS NULL)
     JOIN role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id
     WHERE mr.membership_id=?2
   `,
   )
     .bind(member.organizationId, member.membershipId)
-    .all<{ code: string; scope: string; campus_id: string | null }>();
-  const permissions = new Set(rows.results.map((v) => v.code));
-  if (required && !permissions.has(required)) return null;
+    .all<{ code: string; scope: string; campus_id: string | null; role_key: string }>();
+  const roleKeys=new Set(rows.results.map(v=>v.role_key));
   const organizationWide = rows.results.some(
     (row) => row.scope === "organization" && !row.campus_id,
   );
+  const personalStudent=!organizationWide&&Boolean(identity.linkedStudentId||roleKeys.has("student"));
+  const personalParent=!organizationWide&&!personalStudent&&Boolean(identity.linkedGuardianId||roleKeys.has("parent"));
+  const basePermissions=parentPermissions(studentPermissions(teacherPermissions(new Set(rows.results.map(v=>v.code)),roleKeys,organizationWide),roleKeys,organizationWide,personalStudent),roleKeys,organizationWide,personalParent);
+  const personalStaff=!organizationWide&&Boolean(identity.linkedStaffId||roleKeys.has("teacher")||roleKeys.has("staff"));
   const campusRows = await env.DB.prepare(
     `
     SELECT DISTINCT c.id,c.name,c.is_main isMain FROM campuses c
@@ -104,15 +122,27 @@ export async function authorize(
   )
     .bind(member.organizationId, member.membershipId, organizationWide ? 1 : 0)
     .all<CampusChoice>();
+  if(personalParent)campusRows.results=(await env.DB.prepare("SELECT DISTINCT c.id,c.name,c.is_main isMain FROM campuses c JOIN enrollments e ON e.campus_id=c.id AND e.organization_id=c.organization_id AND e.status='active' JOIN student_guardians sg ON sg.student_id=e.student_id JOIN guardians g ON g.id=sg.guardian_id AND g.organization_id=c.organization_id AND g.status='active' WHERE c.organization_id=?1 AND c.status='active' AND g.id=?2 AND (sg.receives_academic=1 OR sg.receives_financial=1) ORDER BY c.is_main DESC,c.name").bind(member.organizationId,identity.linkedGuardianId||"__unlinked_guardian__").all<CampusChoice>()).results;
   const campuses = campusRows.results;
+  if((personalStaff||personalStudent)&&!campuses.length)return null;
   const allowedCampusIds = new Set(campuses.map((campus) => campus.id));
   const selectedCampus = cookieStore.get("sms_active_campus")?.value;
   const activeCampusId =
-    selectedCampus === "all" && organizationWide
+    personalParent ? null : selectedCampus === "all" && organizationWide
       ? null
       : allowedCampusIds.has(selectedCampus ?? "")
         ? selectedCampus!
         : (campuses[0]?.id ?? null);
+  const permissions=campusAdministratorPermissions(basePermissions,rows.results,{
+    activeCampusId,organizationWide,personal:personalStaff||personalStudent||personalParent,
+  });
+  const attendanceDeviceAdminRoles = new Set(["super_administrator", "school_administrator", "campus_administrator"]);
+  const attendanceDeviceAdminCampuses = new Set(campuses.filter(campus =>
+    !(personalStaff || personalStudent || personalParent) && rows.results.some(row =>
+      attendanceDeviceAdminRoles.has(row.role_key) &&
+      (row.campus_id === campus.id || (!row.campus_id && row.scope === "organization"))),
+  ).map(campus => campus.id));
+  if (required && !permissions.has(required)) return null;
   return {
     userId: user.id,
     email: identity.email,
@@ -124,6 +154,19 @@ export async function authorize(
     allowedCampusIds,
     activeCampusId,
     campuses,
+    displayName: user.display_name || identity.displayName,
+    phone: user.phone,
+    avatarAssetId: user.avatar_asset_id,
+    identityProvider: identity.provider,
+    managedAccountId: identity.accountId,
+    mustChangePassword: identity.mustChangePassword,
+    linkedStudentId: identity.linkedStudentId || (personalStudent?"__unlinked_student__":null),
+    personalStudent,
+    linkedGuardianId: identity.linkedGuardianId || (personalParent?"__unlinked_guardian__":null),
+    personalParent,
+    linkedStaffId: identity.linkedStaffId || (personalStaff?"__unlinked_staff__":null),
+    personalStaff,
+    attendanceDeviceAdminCampuses,
   };
 }
 
@@ -209,6 +252,7 @@ const roleTemplates = [
   ["receptionist", "Receptionist", "campus"],
   ["examination_officer", "Examination Officer", "organization"],
   ["librarian", "Librarian", "campus"],
+  ["staff", "Staff", "campus"],
   ["parent", "Parent", "self"],
   ["student", "Student", "self"],
   ["read_only_auditor", "Read-only Auditor", "organization"],
@@ -232,6 +276,7 @@ export async function ensureDefaultRoles(organizationId: string) {
       "users.create",
       "users.edit",
       "roles.view",
+      "roles.manage",
       "audit.view",
     ],
     school_administrator: [
@@ -249,6 +294,7 @@ export async function ensureDefaultRoles(organizationId: string) {
     receptionist: ["organization.view", "campus.view", "users.view"],
     examination_officer: ["organization.view", "campus.view"],
     librarian: ["organization.view", "campus.view"],
+    staff: ["organization.view", "campus.view"],
     parent: ["organization.view"],
     student: ["organization.view"],
     read_only_auditor: [
@@ -344,6 +390,7 @@ export async function ensureConfigurationAccess(organizationId: string) {
       "curriculum.view",
     ],
     librarian: ["settings.view", "academic_years.view"],
+    staff: ["settings.view", "academic_years.view"],
     parent: ["academic_years.view"],
     student: ["academic_years.view"],
     read_only_auditor: [
@@ -412,6 +459,7 @@ export async function ensureSecurityAccess(organizationId: string) {
     receptionist: ["assets.download"],
     examination_officer: ["assets.download"],
     librarian: ["assets.download"],
+    staff: ["assets.download"],
   };
   for (const [key, codes] of Object.entries(grants))
     for (const code of codes) {
@@ -911,6 +959,12 @@ export async function ensureStaffAccess(organizationId: string) {
       "staff_leave.request",
       "staff_attendance.correct",
     ],
+    staff: [
+      "staff_attendance.view",
+      "staff_attendance.correct",
+      "staff_leave.view",
+      "staff_leave.request",
+    ],
     receptionist: ["staff.view", "staff_attendance.view"],
     examination_officer: [
       "staff.view",
@@ -1078,11 +1132,16 @@ export async function ensureLearningAccess(organizationId: string) {
   const definitions = [
     ["permission:learning.view", "learning.view", "learning", "view", 0],
     ["permission:resources.manage", "resources.manage", "learning", "manage_resources", 1],
-    ["permission:assignments.manage", "assignments.manage", "learning", "manage_assignments", 1],
+    ["permission:assignments.view", "assignments.view", "homework", "view", 0],
+    ["permission:assignments.manage", "assignments.manage", "homework", "manage", 1],
   ] as const;
   const statements = definitions.map((v) => env.DB.prepare(
     "INSERT OR IGNORE INTO permissions (id,code,module,action,sensitive) VALUES (?1,?2,?3,?4,?5)",
   ).bind(...v));
+  statements.push(
+    env.DB.prepare("UPDATE permissions SET module='homework',action='view' WHERE code='assignments.view'"),
+    env.DB.prepare("UPDATE permissions SET module='homework',action='manage' WHERE code='assignments.manage'"),
+  );
   const superRole = await env.DB.prepare(
     "SELECT id FROM roles WHERE organization_id=?1 AND key='super_administrator' LIMIT 1",
   ).bind(organizationId).first<{ id: string }>();
@@ -1092,9 +1151,9 @@ export async function ensureLearningAccess(organizationId: string) {
     school_administrator: definitions.map((v) => v[1]),
     teacher: definitions.map((v) => v[1]),
     librarian: ["learning.view", "resources.manage"],
-    examination_officer: ["learning.view"],
-    parent: ["learning.view"],
-    student: ["learning.view"],
+    examination_officer: ["learning.view", "assignments.view"],
+    parent: ["learning.view", "assignments.view"],
+    student: ["learning.view", "assignments.view"],
     read_only_auditor: ["learning.view"],
   };
   for (const [key, codes] of Object.entries(grants))
@@ -1114,12 +1173,16 @@ export async function ensureCommunicationAccess(organizationId: string) {
     ["permission:communications.send", "communications.send", "communications", "send_messages", 1],
     ["permission:announcements.manage", "announcements.manage", "communications", "manage_announcements", 1],
     ["permission:notifications.manage", "notifications.manage", "communications", "manage_notifications", 1],
+    ["permission:whatsapp.manage", "whatsapp.manage", "communications", "manage_whatsapp", 1],
+    ["permission:whatsapp.send", "whatsapp.send", "communications", "send_whatsapp", 1],
+    ["permission:email.manage", "email.manage", "communications", "manage_email", 1],
+    ["permission:email.send", "email.send", "communications", "send_email", 1],
   ] as const;
   const statements = definitions.map((v) => env.DB.prepare("INSERT OR IGNORE INTO permissions (id,code,module,action,sensitive) VALUES (?1,?2,?3,?4,?5)").bind(...v));
   const superRole = await env.DB.prepare("SELECT id FROM roles WHERE organization_id=?1 AND key='super_administrator' LIMIT 1").bind(organizationId).first<{ id: string }>();
   const grants: Record<string, string[]> = {
     super_administrator: definitions.map((v) => v[1]), principal: definitions.map((v) => v[1]), school_administrator: definitions.map((v) => v[1]),
-    teacher: ["communications.view", "communications.send"], receptionist: ["communications.view", "communications.send"], accountant: ["communications.view", "communications.send"],
+    teacher: ["communications.view", "communications.send"], staff: ["communications.view", "communications.send"], receptionist: ["communications.view", "communications.send"], accountant: ["communications.view", "communications.send"],
     examination_officer: ["communications.view", "communications.send"], librarian: ["communications.view", "communications.send"], parent: ["communications.view", "communications.send"], student: ["communications.view", "communications.send"], read_only_auditor: ["communications.view"],
   };
   for (const [key, codes] of Object.entries(grants)) for (const code of codes) {
@@ -1177,6 +1240,48 @@ export async function ensureOperationsAccess(organizationId: string) {
   await env.DB.batch(statements);
 }
 export async function ensureAnalyticsAccess(organizationId:string){if(!env.DB)return;const defs=[["permission:analytics.view","analytics.view","analytics","view",1],["permission:analytics.export","analytics.export","analytics","export",1]]as const;const statements=defs.map(v=>env.DB.prepare("INSERT OR IGNORE INTO permissions (id,code,module,action,sensitive) VALUES (?1,?2,?3,?4,?5)").bind(...v));const superRole=await env.DB.prepare("SELECT id FROM roles WHERE organization_id=?1 AND key='super_administrator' LIMIT 1").bind(organizationId).first<{id:string}>();const grants:Record<string,string[]>={principal:defs.map(v=>v[1]),school_administrator:defs.map(v=>v[1]),accountant:defs.map(v=>v[1]),examination_officer:defs.map(v=>v[1]),read_only_auditor:["analytics.view"]};if(superRole?.id)grants.super_administrator=defs.map(v=>v[1]);for(const[key,codes]of Object.entries(grants))for(const code of codes){const roleId=key==="super_administrator"?superRole?.id:`role:${organizationId}:${key}`;if(roleId)statements.push(env.DB.prepare("INSERT OR IGNORE INTO role_permissions (role_id,permission_id) SELECT ?1,id FROM permissions WHERE code=?2").bind(roleId,code))}await env.DB.batch(statements)}
+
+export async function ensureReportsAccess(organizationId: string) {
+  if (!env.DB) return;
+  const definitions = [
+    ["permission:reports.view", "reports.view", "reports", "view", 1],
+    ["permission:reports.export", "reports.export", "reports", "export", 1],
+  ] as const;
+  const statements = definitions.map((definition) =>
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO permissions (id,code,module,action,sensitive) VALUES (?1,?2,?3,?4,?5)",
+    ).bind(...definition),
+  );
+  const superRole = await env.DB.prepare(
+    "SELECT id FROM roles WHERE organization_id=?1 AND key='super_administrator' LIMIT 1",
+  )
+    .bind(organizationId)
+    .first<{ id: string }>();
+  const all = definitions.map((definition) => definition[1]);
+  const grants: Record<string, string[]> = {
+    principal: all,
+    school_administrator: all,
+    accountant: all,
+    examination_officer: all,
+    receptionist: ["reports.view"],
+    read_only_auditor: ["reports.view"],
+  };
+  if (superRole?.id) grants.super_administrator = all;
+  for (const [roleKey, codes] of Object.entries(grants)) {
+    const roleId =
+      roleKey === "super_administrator"
+        ? superRole?.id
+        : `role:${organizationId}:${roleKey}`;
+    if (!roleId) continue;
+    for (const code of codes)
+      statements.push(
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO role_permissions (role_id,permission_id) SELECT ?1,id FROM permissions WHERE code=?2",
+        ).bind(roleId, code),
+      );
+  }
+  await env.DB.batch(statements);
+}
 
 export async function ensureFeeAccess(organizationId: string) {
   if (!env.DB) return;
