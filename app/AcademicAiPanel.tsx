@@ -1,0 +1,73 @@
+"use client";
+import { useEffect, useState, type FormEvent } from "react";
+import { RESOURCE_TEXT_LIMIT, resourceTextError } from "../lib/resource-content";
+import { academicAiTasks, type AcademicAiTask } from "../lib/academic-ai";
+
+export default function AcademicAiPanel({ canSave, campusId, teachingSeed }: { canSave: boolean; campusId: string; teachingSeed?:import('../lib/assessment-insight-definitions').TeachingSeed }) {
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [restoring, setRestoring] = useState(false);
+  const [title, setTitle] = useState("");
+  const [reviewed, setReviewed] = useState(false);
+  const [task, setTask] = useState<AcademicAiTask>(teachingSeed?.task||"lesson");
+  useEffect(() => { let active = true; fetch("/api/learning/ai", { cache: "no-store" }).then(async response => {
+    const body = await response.json(); if (!response.ok) throw new Error(body.error);
+    if (active) setConfigured(body.configured);
+  }).catch(error => { if (active) setMessage(error.message); }); return () => { active = false; }; }, []);
+
+  async function generate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = new FormData(event.currentTarget);
+    setBusy(true); setMessage(""); setReviewed(false);
+    try {
+      const response = await fetch("/api/learning/ai", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...Object.fromEntries(form), task, privacyConfirmed: form.has("privacyConfirmed") }) });
+      const body = await response.json(); if (!response.ok) throw new Error(body.error);
+      setDraft(body.draft); setTitle(`${academicAiTasks[task]}: ${String(form.get("topic"))}`.slice(0, 160));
+      setMessage("Draft generated. Check accuracy, suitability and answers before using it.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to generate a draft."); }
+    finally { setBusy(false); }
+  }
+  async function save() {
+    if (draft.length > RESOURCE_TEXT_LIMIT) { setMessage(resourceTextError); return; }
+    setBusy(true); setMessage("");
+    try {
+      const response = await fetch("/api/learning", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "resource", title, description: draft, status: "draft", campusId }) });
+      const body = await response.json(); if (!response.ok) throw new Error(body.error);
+      setMessage("Saved as a draft in Resource library. Use its normal review and publication controls when ready.");
+      setReviewed(false);
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to save."); }
+    finally { setBusy(false); }
+  }
+  return <section className="lms-panel academic-ai-panel">
+    <header><div><span>TEACHER COPILOT</span><h2>Academic AI Assistance</h2><p>Prepare teaching material, review it and keep the final decision.</p></div></header>
+    <p className="lms-permission-note">Use anonymized teaching context only. Do not enter names, contact details, medical information or other personal student records. Context is sent to OpenAI to generate your draft.</p>
+    {message && <p className="learning-message" role="status">{message}</p>}
+    {configured === false && <p role="status">Academic AI is not configured. Contact your administrator.</p>}
+    <form onSubmit={generate} className="lms-settings-grid">
+      <label>Task<select value={task} onChange={event => setTask(event.target.value as AcademicAiTask)}>{Object.entries(academicAiTasks).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+      <label>Grade<input name="grade" defaultValue={teachingSeed?.grade} required maxLength={80} placeholder="Grade 6"/></label>
+      <label>Subject<input name="subject" defaultValue={teachingSeed?.subject} required maxLength={100} placeholder="Science"/></label>
+      <label>Topic<input name="topic" defaultValue={teachingSeed?.topic} required maxLength={200} placeholder="Cell structure"/></label>
+      <label>Output language<select name="language"><option>English</option><option>Urdu</option></select></label>
+      <label>Learning objective and teaching context<textarea name="context" defaultValue={teachingSeed?.context} maxLength={3000} rows={4} placeholder="Objective, duration, difficulty and available materials. Use anonymized examples."/></label>
+      <label className="lms-check"><input type="checkbox" name="privacyConfirmed" required/> I have removed personal and sensitive information.</label>
+      <button disabled={busy || configured !== true}>{busy ? "Working…" : "Generate draft"}</button>
+    </form>
+    {!draft && !restoring && <button type="button" onClick={()=>{setTitle('DEMO · Addition teaching draft');setDraft('DEMO · Manually authored sample, not generated by AI.\nLearning intention: model 2 + 2 using counters.\nStarter: count four counters.\nGuided practice: combine two groups of two.\nIndependent practice: draw and explain the model.\nExit question: why is the total four?');setReviewed(false);setMessage('Fictional editor example loaded. No AI request was sent.');}}>Load fictional editor example</button>}
+    {!draft && !restoring && <button type="button" onClick={() => { setRestoring(true); setTitle("Restored teaching draft"); setReviewed(false); }}>Paste an existing draft</button>}
+    {(draft || restoring) && <section className="academic-ai-draft"><h3>Review and edit draft</h3>
+      <label>Draft title<input value={title} maxLength={160} onChange={event => { setTitle(event.target.value); setReviewed(false); }}/></label>
+      <label>Teaching draft<textarea value={draft} dir="auto" rows={18} onChange={event => { setDraft(event.target.value); setReviewed(false); }}/></label>
+      <small>{draft.length.toLocaleString()}/{RESOURCE_TEXT_LIMIT.toLocaleString()} characters · {draft.length <= RESOURCE_TEXT_LIMIT ? "Full draft will be saved to the Resource library." : "Exceeds the saving limit."}</small>
+      {draft.length > RESOURCE_TEXT_LIMIT && <p role="alert">{resourceTextError}</p>}
+      <label className="lms-check"><input type="checkbox" checked={reviewed} onChange={event => setReviewed(event.target.checked)}/> I reviewed this draft for accuracy, suitability and privacy.</label>
+      <div className="academic-ai-actions"><button type="button" disabled={!draft} onClick={() => { void navigator.clipboard.writeText(draft).then(() => setMessage("Draft copied.")).catch(() => setMessage("Copy unavailable. Select and copy the draft text.")); }}>Copy draft</button>
+      {canSave && <button type="button" disabled={busy || !reviewed || !title.trim() || !draft.trim() || draft.length > RESOURCE_TEXT_LIMIT} onClick={save}>Save reviewed draft to library</button>}
+      <button type="button" disabled={busy} onClick={() => { setDraft(""); setRestoring(false); setReviewed(false); setMessage(""); }}>Discard draft</button></div>
+      <p>AI does not assign grades, publish material or make student decisions.</p>
+    </section>}
+  </section>;
+}

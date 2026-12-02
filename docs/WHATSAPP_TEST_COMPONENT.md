@@ -1,0 +1,3 @@
+# Registered component: WhatsAppFinancialTestNotice
+
+Component-library path: app/ui/WhatsAppFinancialTestNotice.tsx. Reuses WhatsApp card/form/security-note styles. Displays fixed fictional voucher or receipt variables and an explicit test-only confirmation. Used inside controlled test messaging. Never creates financial records. Compatible templates only, approved/enabled plus active test consent and existing connection/send permission required server-side. A per-attempt UUID reserves the message log before delivery and prevents duplicate attempts. Uncertain sends are never automatically retried.

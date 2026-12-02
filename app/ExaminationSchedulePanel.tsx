@@ -1,6 +1,8 @@
 "use client";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import SearchFirstList from "./SearchFirstList";
+import { FormEvent, useEffect, useMemo, useState, useRef } from "react";
 import { cn, moduleSurface } from "./ui/TailwindPrimitives";
+import {useAppDialogs} from "./AppDialogs";
 import ExaminationPerformancePanel from "./ExaminationPerformancePanel";
 type Row = Record<string, unknown> & { id: string; name?: string };
 type ResultData = { campusId: string; assessments: Row[]; roster: Row[]; canApprove: boolean; canPublish: boolean; canPrint: boolean };
@@ -60,6 +62,10 @@ const clock = (v: unknown) => {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
 };
 export default function ExaminationSchedulePanel() {
+  const dialogs=useAppDialogs();
+  const [editingRecord,setEditingRecord]=useState<{entity:string;row:Row}|null>(null),[recordBusy,setRecordBusy]=useState(false);
+  const recordEditor=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(editingRecord)recordEditor.current?.scrollIntoView({behavior:"smooth",block:"start"});},[editingRecord]);
   const [data, setData] = useState<Data>(empty),
     [tab, setTab] = useState("analytics"),
     [busy, setBusy] = useState(true),
@@ -101,7 +107,7 @@ export default function ExaminationSchedulePanel() {
   const openResults = async (id: string) => { setResultAssessment(id); await loadResults(id); };
   const resultAction = async (action: string) => {
     if (!resultAssessment) return;
-    const remarks = action === "return" || action === "unpublish" ? window.prompt("Reason for this action:") : "";
+    const remarks = action === "return" || action === "unpublish" ? await dialogs.prompt("Reason for this action:") : "";
     if ((action === "return" || action === "unpublish") && !remarks) return;
     const r = await fetch("/api/examination-results", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, assessmentId: resultAssessment, campusId: resultData.campusId, remarks }) }),
       j = await r.json().catch(() => ({ error: "The server returned an empty response. Please try again." })) as { error?: string; status?: string };
@@ -122,7 +128,9 @@ export default function ExaminationSchedulePanel() {
     }));
   const saveMarks = async () => {
     setMessage("");
-    const r = await fetch("/api/examination-schedule", {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/examination-schedule", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -138,50 +146,47 @@ export default function ExaminationSchedulePanel() {
           })),
         }),
       }),
-      j = (await r
-        .json()
-        .catch(() => ({
-          error: "The server returned an empty response. Please try again.",
-        }))) as { error?: string };
-    if (!r.ok) {
-      setMessage(j.error || "Unable to save marks.");
-      return;
+        j = (await r
+          .json()
+          .catch(() => ({
+            error: "The server returned an empty response. Please try again.",
+          }))) as {
+          error?: string;
+          saved?: number;
+          pending?: number;
+          status?: string;
+        };
+      if (!r.ok) {
+        setMessage(j.error || "Unable to save marks.");
+        return;
+      }
+      setMessage(
+        j.pending
+          ? `Saved marks for ${j.saved ?? 0} students. ${j.pending} students are still pending.`
+          : `Saved and calculated results for ${j.saved ?? data.markRoster.length} students.`,
+      );
+      await load(selectedAssessment);
+      setResultAssessment(selectedAssessment);
+      await loadResults(selectedAssessment);
+    } catch {
+      setMessage("The marks service could not be reached. Check your connection and try again.");
+    } finally {
+      setBusy(false);
     }
-    setMessage(`Saved marks for ${data.markRoster.length} students.`);
-    await load(selectedAssessment);
   };
   const send = async (e: FormEvent<HTMLFormElement>, action: string) => {
-    e.preventDefault();
-    setMessage("");
-    const body = Object.fromEntries(new FormData(e.currentTarget));
-    const r = await fetch("/api/examination-schedule", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action, campusId: data.campusId, ...body }),
-      }),
-      j = (await r.json().catch(() => ({
-        error: "The server returned an empty response. Please try again.",
-      }))) as { error?: string };
-    if (!r.ok) {
-      setMessage(j.error || "Unable to save.");
-      return;
-    }
-    e.currentTarget.reset();
-    await load();
+    e.preventDefault();if(recordBusy)return;const form=e.currentTarget;setRecordBusy(true);setMessage('');
+    try{const body=Object.fromEntries(new FormData(form)),response=await fetch('/api/examination-schedule',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,campusId:data.campusId,...body})}),result=await response.json().catch(()=>({error:'The server returned an empty response. Please try again.'}));if(!response.ok)throw Error(result.error||'Unable to save.');form.reset();await load();setMessage('Record created.');}catch(error){setMessage((error as Error).message);}finally{setRecordBusy(false);}
   };
-  const cancel = async (action: string, id: string) => {
-    const r = await fetch("/api/examination-schedule", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action, id, campusId: data.campusId }),
-    });
-    if (r.ok) await load();
-    else {
-      const j = (await r.json().catch(() => ({
-        error: "The server returned an empty response. Please try again.",
-      }))) as { error?: string };
-      setMessage(j.error || "Unable to cancel.");
-    }
+  const maintainRecord=async(entity:string,row:Row,method:string,changes:Record<string,unknown>={})=>{
+    const label=String(row.title||row.name||row.exam_name||row.grade_label||'this record');
+    if(method==='DELETE'&&!await dialogs.confirm(`Permanently delete ${label}? ${entity==='grading_scheme'?'Its unused grade bands will also be removed. ':''}Assessments with marks or result history and in-use configuration cannot be deleted.`,{title:'Delete examination record',confirmLabel:'Delete'}))return;
+    if(changes.status&&!await dialogs.confirm(`${changes.status==='active'?'Activate':'Deactivate'} ${label}? Existing results will be preserved.`))return;
+    setRecordBusy(true);setMessage('');try{const response=await fetch('/api/examination-schedule/records',{method,headers:{'content-type':'application/json'},body:JSON.stringify({entity,id:row.id,campusId:data.campusId,expectedUpdatedAt:row.updated_at,...changes})}),result=await response.json();if(!response.ok)throw Error(result.error||'Record could not be saved.');setEditingRecord(null);if(method==='DELETE'&&row.id===selectedAssessment)setSelectedAssessment('');if(method==='DELETE'&&row.id===resultAssessment)setResultAssessment('');await load(method==='DELETE'&&row.id===selectedAssessment?'':selectedAssessment);await loadResults(method==='DELETE'&&row.id===resultAssessment?'':resultAssessment);setMessage(method==='DELETE'?'Record deleted.':'Record updated.');}catch(error){setMessage((error as Error).message);}finally{setRecordBusy(false);}
+  };
+  const cancelSchedule=async(entity:string,row:Row)=>{if(!await dialogs.confirm(`Cancel ${String(row.exam_name||row.title)}? The original record will be kept in history.`))return;setRecordBusy(true);try{const response=await fetch('/api/examination-schedule',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:entity==='exam'?'cancel_exam':'cancel_event',id:row.id,campusId:data.campusId})}),result=await response.json();if(!response.ok)throw Error(result.error||'Unable to cancel.');setEditingRecord(null);await load();setMessage('Record cancelled; history retained.');}catch(error){setMessage((error as Error).message);}finally{setRecordBusy(false);}};
+  const recordActions=(entity:string,row:Row,allowed:boolean)=>{if(!allowed)return null;const locked=entity==='assessment'&&!['draft','marks_entered'].includes(String(row.status));const protectedDelete=entity==='assessment'&&(row.status!=='draft'||Number(row.marked_count)>0||Number(row.history_count)>0)||['exam_type','grading_scheme'].includes(entity)&&Number(row.used_count)>0||entity==='grade_boundary'&&Number(data.gradingSchemes.find(s=>s.id===row.grading_scheme_id)?.used_count)>0;
+    return <span className="exam-crud-actions"><button type="button" disabled={recordBusy||locked||entity==='grade_boundary'&&protectedDelete} aria-label={`Edit ${String(row.title||row.name||row.exam_name||row.grade_label)}`} title={locked?'Return results for correction before editing':'Edit'} onClick={()=>setEditingRecord({entity,row})}><ExamIcon kind="edit"/></button>{['exam','event'].includes(entity)&&<button type="button" disabled={recordBusy} aria-label={`Cancel ${String(row.exam_name||row.title)}`} title="Cancel and keep history" onClick={()=>void cancelSchedule(entity,row)}><ExamIcon kind="status"/></button>}{['exam_type','grading_scheme'].includes(entity)&&<button type="button" disabled={recordBusy} aria-label={`${row.status==='active'?'Deactivate':'Activate'} ${row.name}`} title={row.status==='active'?'Deactivate':'Activate'} onClick={()=>void maintainRecord(entity,row,'PATCH',{status:row.status==='active'?'archived':'active'})}><ExamIcon kind="status"/></button>}<button type="button" disabled={recordBusy||locked||protectedDelete} aria-label={`Delete ${String(row.title||row.name||row.exam_name||row.grade_label)}`} title={protectedDelete?'Linked records protect this item from deletion':'Delete mistaken record'} onClick={()=>void maintainRecord(entity,row,'DELETE')}><ExamIcon kind="delete"/></button></span>;
   };
   const upcoming = useMemo(
     () =>
@@ -199,16 +204,12 @@ export default function ExaminationSchedulePanel() {
   const year =
     data.academicYears.find((v) => v.is_current) || data.academicYears[0];
   return (
-    <div className={cn("foundation-page exam-schedule-page",moduleSurface)}>
+    <div className={cn("foundation-page exam-schedule-page dashboard-module-page",moduleSurface)}>
       <div className="phase-heading">
         <div>
-          <span className="eyebrow">
-            PHASE 8D · EXAMINATION PERFORMANCE ANALYSIS
-          </span>
           <h1>Examinations, results and performance analysis</h1>
           <p>
-            Define examination types, assessment plans and transparent grading
-            rules while retaining campus timetables and events.
+            {data.canManageAssessments?"Define examination types, assessment plans and transparent grading rules while retaining campus timetables and events.":"View relevant assessments, subject results, examination duties and school events."}
           </p>
         </div>
         <span className="phase-badge complete">
@@ -239,53 +240,56 @@ export default function ExaminationSchedulePanel() {
       </section>
       {message && <p className="timetable-message">{message}</p>}
       <section className="exam-workspace">
-        <nav>
+        <nav className="exam-navigation" aria-label="Examination tasks">
           {[
-            ["analytics", "Performance analysis"],
-            ["marks", "Marks entry"],
-            ["results", "Approval & result cards"],
-            ["assessments", "Assessments"],
-            ["exam-types", "Exam types"],
-            ["grading", "Grade configuration"],
-            ["create-assessment", "Create assessment"],
-            ["exams", "Examination timetable"],
-            ["calendar", "Events calendar"],
-            ["add-exam", "Schedule examination"],
-            ["add-event", "Add event"],
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              className={tab === id ? "active" : ""}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
+            ["Results & analysis", [["analytics", "Performance analysis"], ["marks", "Marks entry"], ["results", "Approval & result cards"]]],
+            ["Exam setup", [["assessments", "Exam assessments"], ["create-assessment", "Create exam assessment"], ["exam-types", "Exam types"], ["grading", "Grade configuration"]]],
+            ["Scheduling", [["exams", "Examination timetable"], ["add-exam", "Schedule examination"], ["calendar", "Events calendar"], ["add-event", "Add event"]]],
+          ].map(([group, items]) => {
+            const allowed=(items as string[][]).filter(([id])=>id==="create-assessment"?data.canManageAssessments:id==="exam-types"?data.canManageTypes:id==="grading"?data.canManageGrading:id==="add-exam"?data.canManage:id==="add-event"?data.canManageEvents:id==="marks"?data.canEnterMarks:true);
+            return allowed.length? <div key={String(group)}>
+              <strong>{String(group)}</strong>
+              {allowed.map(([id, label]) => (
+                <button
+                  key={id}
+                  className={tab === id ? "active" : ""}
+                  aria-current={tab === id ? "page" : undefined}
+                  onClick={() => {
+                    setEditingRecord(null);setTab(id);
+                    if (id === "results") void loadResults(resultAssessment || selectedAssessment);
+                  }}
+                >
+                  {id==="results"&&!data.canManageAssessments?"Subject results":label}
+                </button>
+              ))}
+            </div>:null;
+          })}
         </nav>
+        {editingRecord&&<div ref={recordEditor} className="exam-record-editor"><ExamRecordEditor key={editingRecord.entity+editingRecord.row.id} entity={editingRecord.entity} row={editingRecord.row} data={data} busy={recordBusy} cancel={()=>setEditingRecord(null)} save={changes=>maintainRecord(editingRecord.entity,editingRecord.row,'PATCH',changes)}/></div>}
         {tab === "analytics" && <ExaminationPerformancePanel />}
         {tab === "results" && (
           <div className="results-workspace">
             <header className="results-header">
-              <div><h2>Result approval and publication</h2><p>Review calculated results, approve them, publish them to authorized users, and print school-branded result cards.</p></div>
+              <div><h2>Result approval and result-card printing</h2><p>Select an assessment below. After it is published, use the Print card action beside each student to open the school-branded result card for printing or PDF saving.</p></div>
               <select value={resultAssessment} onChange={(e) => void openResults(e.target.value)}><option value="">Select assessment</option>{resultData.assessments.map((v) => <option key={v.id} value={v.id}>{v.title as string} · {v.class_name as string} · {v.subject_name as string}</option>)}</select>
             </header>
             {!resultAssessment ? <div className="academic-empty"><span>✅</span><h3>Select results to review</h3><p>Only campus-owned assessments appear in this approval queue.</p></div> : (() => {
-              const selected = resultData.assessments.find((v) => v.id === resultAssessment), status = String(selected?.status || "draft");
+              const selected = resultData.assessments.find((v) => v.id === resultAssessment), status = String(selected?.status || "draft"), marked = Number(selected?.marked_count || 0), eligible = Number(selected?.eligible_count || 0), readyToSubmit = eligible > 0 && marked >= eligible;
               return <>
                 <section className="result-approval-summary">
                   <article><small>Workflow status</small><b className={`result-status ${status}`}>{status.replaceAll("_", " ")}</b></article>
-                  <article><small>Marked students</small><b>{Number(selected?.marked_count || 0)}</b></article>
+                  <article><small>Marked students</small><b>{marked} / {eligible || "—"}</b></article>
                   <article><small>Class average</small><b>{selected?.class_average == null ? "—" : `${selected.class_average}%`}</b></article>
                   <article><small>Passed / absent</small><b>{Number(selected?.passed_count || 0)} / {Number(selected?.absent_count || 0)}</b></article>
                 </section>
                 <div className="result-actions">
-                  {status === "marks_entered" && data.canEnterMarks && <button onClick={() => void resultAction("submit")}>Submit for approval</button>}
+                  {(status === "marks_entered" || status === "draft" && readyToSubmit) && data.canEnterMarks && <button onClick={() => void resultAction("submit")}>Submit for approval</button>}
                   {status === "submitted" && resultData.canApprove && <><button onClick={() => void resultAction("approve")}>Approve results</button><button className="secondary" onClick={() => void resultAction("return")}>Return for correction</button></>}
                   {status === "approved" && resultData.canPublish && <><button onClick={() => void resultAction("publish")}>Publish results</button><button className="secondary" onClick={() => void resultAction("return")}>Return for correction</button></>}
                   {status === "published" && resultData.canPublish && <button className="secondary" onClick={() => void resultAction("unpublish")}>Unpublish</button>}
-                  <span>{status === "published" ? "Published results are locked and printable." : "Result cards become available after publication."}</span>
+                  <span>{status === "published" ? "Published results are locked and printable." : status === "draft" && !readyToSubmit ? `${Math.max(0, eligible-marked)} student result(s) still pending.` : "Result cards become available after publication."}</span>
                 </div>
-                <div className="result-review-table"><div className="head"><span>Student</span><span>Marks</span><span>Grade</span><span>Status</span><span>Remarks</span><span>Result card</span></div>{resultData.roster.map((v) => <div key={String(v.student_id)}><span><b>{v.first_name as string} {v.last_name as string}</b><small>{v.admission_number as string} · Roll {String(v.roll_number || "—")}</small></span><span>{Boolean(v.is_absent) ? "Absent" : `${String(v.obtained_marks)} · ${String(v.percentage)}%`}</span><span>{String(v.grade_label || "—")}</span><span><i className={Boolean(v.is_passing) ? "pass" : "fail"}>{Boolean(v.is_passing) ? "Pass" : "Not passing"}</i></span><span>{String(v.teacher_remarks || "—")}</span><span>{status === "published" && resultData.canPrint ? <a target="_blank" rel="noreferrer" href={`/api/examination-results/cards/${v.student_id}?assessmentId=${resultAssessment}`}>Print card</a> : "Locked"}</span></div>)}</div>
+                <SearchFirstList label="records"><div className="result-review-table"><div className="head"><span>Student</span><span>Marks</span><span>Grade</span><span>Status</span><span>Remarks</span><span>Result card</span></div>{resultData.roster.map((v) => <div key={String(v.student_id)}><span><b>{v.first_name as string} {v.last_name as string}</b><small>{v.admission_number as string} · Roll {String(v.roll_number || "—")}</small></span><span>{Boolean(v.is_absent) ? "Absent" : `${String(v.obtained_marks)} · ${String(v.percentage)}%`}</span><span>{String(v.grade_label || "—")}</span><span><i className={Boolean(v.is_passing) ? "pass" : "fail"}>{Boolean(v.is_passing) ? "Pass" : "Not passing"}</i></span><span>{String(v.teacher_remarks || "—")}</span><span>{status === "published" && resultData.canPrint ? <a target="_blank" rel="noreferrer" href={`/api/examination-results/cards/${v.student_id}?assessmentId=${resultAssessment}`}>Print card</a> : "Locked"}</span></div>)}</div></SearchFirstList>
               </>;
             })()}
           </div>
@@ -323,7 +327,7 @@ export default function ExaminationSchedulePanel() {
               </div>
             ) : data.markRoster.length ? (
               <>
-                <div className="marks-table-wrap">
+                <SearchFirstList label="records"><div className="marks-table-wrap">
                   <table className="marks-table">
                     <thead>
                       <tr>
@@ -431,14 +435,14 @@ export default function ExaminationSchedulePanel() {
                       })}
                     </tbody>
                   </table>
-                </div>
+                </div></SearchFirstList>
                 <footer>
                   <span>{data.markRoster.length} enrolled students</span>
                   <button
-                    disabled={!data.canEnterMarks}
+                    disabled={!data.canEnterMarks || busy}
                     onClick={() => void saveMarks()}
                   >
-                    Save marks and calculate results
+                    {busy ? "Saving marks…" : "Save marks and calculate results"}
                   </button>
                 </footer>
               </>
@@ -493,6 +497,7 @@ export default function ExaminationSchedulePanel() {
                     </div>
                   </dl>
                   <footer>
+                    {recordActions('assessment',v,data.canManageAssessments)}
                     <span>{v.weightage as number}% weightage</span>
                     <span>
                       {(v.grading_scheme_name as string) || "No grading scheme"}
@@ -516,7 +521,7 @@ export default function ExaminationSchedulePanel() {
               </p>
               {data.canManageAssessments && (
                 <button onClick={() => setTab("create-assessment")}>
-                  ＋ Create assessment
+                  ＋ Create exam assessment
                 </button>
               )}
             </div>
@@ -538,7 +543,7 @@ export default function ExaminationSchedulePanel() {
                         {v.code as string} · {v.assessment_mode as string}
                       </p>
                     </div>
-                    <b>{v.default_weightage as number}%</b>
+                    <b>{v.default_weightage as number}% · {String(v.status)}</b>{recordActions('exam_type',v,data.canManageTypes)}
                   </article>
                 ))}
               </div>
@@ -603,7 +608,7 @@ export default function ExaminationSchedulePanel() {
                           "All academic years"}
                       </p>
                     </div>
-                    {Boolean(s.is_default) && <span>Default</span>}
+                    <span>{String(s.status)}{Boolean(s.is_default)?' · Default':''}</span>{recordActions('grading_scheme',s,data.canManageGrading)}
                   </header>
                   <div className="grade-bands">
                     {data.gradeBoundaries
@@ -617,7 +622,7 @@ export default function ExaminationSchedulePanel() {
                           </span>
                           <small>
                             {Boolean(b.is_passing) ? "Pass" : "Not passing"}
-                          </small>
+                          </small>{recordActions('grade_boundary',b,data.canManageGrading)}
                         </div>
                       ))}
                   </div>
@@ -670,7 +675,7 @@ export default function ExaminationSchedulePanel() {
                     Scheme
                     <select name="gradingSchemeId" required>
                       <option value="">Select scheme</option>
-                      {data.gradingSchemes.map((v) => (
+                      {data.gradingSchemes.filter(v=>v.status==='active'&&Number(v.used_count)===0).map((v) => (
                         <option key={v.id} value={v.id}>
                           {v.name}
                         </option>
@@ -720,7 +725,7 @@ export default function ExaminationSchedulePanel() {
                   <label className="check-label">
                     <input type="checkbox" name="isPassing" /> Passing grade
                   </label>
-                  <button>Add grade band</button>
+                  <button disabled={recordBusy||!data.gradingSchemes.some(v=>v.status==='active'&&Number(v.used_count)===0)}>Add grade band</button>{!data.gradingSchemes.some(v=>v.status==='active'&&Number(v.used_count)===0)&&<p>Create an unused active grading scheme before adding bands.</p>}
                 </form>
               </section>
             )}
@@ -734,7 +739,7 @@ export default function ExaminationSchedulePanel() {
             <header>
               <span>🧾</span>
               <div>
-                <h2>Create assessment</h2>
+                <h2>Create exam assessment</h2>
                 <p>
                   Connect the assessment to the selected campus, academic year,
                   class and subject.
@@ -751,7 +756,7 @@ export default function ExaminationSchedulePanel() {
                 Examination type
                 <select name="examinationTypeId" required>
                   <option value="">Select type</option>
-                  {data.examTypes.map((v) => (
+                  {data.examTypes.filter(v=>v.status==='active').map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name}
                     </option>
@@ -775,7 +780,7 @@ export default function ExaminationSchedulePanel() {
                 Grading scheme
                 <select name="gradingSchemeId">
                   <option value="">No scheme</option>
-                  {data.gradingSchemes.map((v) => (
+                  {data.gradingSchemes.filter(v=>v.status==='active').map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name}
                     </option>
@@ -856,16 +861,16 @@ export default function ExaminationSchedulePanel() {
               </label>
             </div>
             <button
-              disabled={!data.canManageAssessments || !data.examTypes.length}
+              disabled={!data.canManageAssessments || !data.examTypes.some(v=>v.status==='active')}
             >
               Save assessment
             </button>
-            {!data.examTypes.length && <p>Create an examination type first.</p>}
+            {!data.examTypes.some(v=>v.status==='active') && <p>Create or activate an examination type first.</p>}
           </form>
         )}
         {tab === "exams" &&
           (data.entries.length ? (
-            <div className="exam-list">
+            <SearchFirstList label="records"><div className="exam-list">
               {data.entries.map((v) => (
                 <article key={v.id}>
                   <time>
@@ -897,15 +902,11 @@ export default function ExaminationSchedulePanel() {
                         ? `👩‍🏫 ${v.invigilator_name}`
                         : "Invigilator pending"}
                     </span>
-                    {data.canManage && (
-                      <button onClick={() => cancel("cancel_exam", v.id)}>
-                        Cancel
-                      </button>
-                    )}
+                    {recordActions('exam',v,data.canManage)}
                   </aside>
                 </article>
               ))}
-            </div>
+            </div></SearchFirstList>
           ) : (
             <div className="academic-empty">
               <span>📝</span>
@@ -941,11 +942,7 @@ export default function ExaminationSchedulePanel() {
                     {String(v.location || "School campus")} · {v.audience as string}
                   </p>
                   {Boolean(v.description) && <p>{v.description as string}</p>}
-                  {data.canManageEvents && (
-                    <button onClick={() => cancel("cancel_event", v.id)}>
-                      Cancel event
-                    </button>
-                  )}
+                  {recordActions('event',v,data.canManageEvents)}
                 </article>
               ))}
             </div>
@@ -1158,4 +1155,20 @@ export default function ExaminationSchedulePanel() {
       </section>
     </div>
   );
+}
+
+function ExamIcon({kind}:{kind:'edit'|'delete'|'status'}){return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{kind==='edit'?<path d="m16 3 5 5-12 12-6 1 1-6L16 3Z M13 6l5 5"/>:kind==='delete'?<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>:<path d="M12 2v10M6.3 5.7a9 9 0 1 0 11.4 0"/>}</svg>}
+type EditorField={name:string;column:string;label:string;type?:string;options?:Row[];choices?:string[];optional?:boolean;disabled?:boolean;min?:number;max?:number};
+function ExamRecordEditor({entity,row,data,busy,cancel,save}:{entity:string;row:Row;data:Data;busy:boolean;cancel:()=>void;save:(changes:Record<string,unknown>)=>Promise<void>}){
+ const [classId,setClassId]=useState(String(row.class_id||'')),[yearId,setYearId]=useState(String(row.academic_year_id||''));
+ const used=Number(row.used_count)>0,restricted=Number(row.marked_count)>0||Number(row.history_count)>0||row.status==='marks_entered';
+ const years:EditorField={name:'academicYearId',column:'academic_year_id',label:'Academic year',options:data.academicYears},terms:EditorField={name:'termId',column:'term_id',label:'Term',options:data.terms.filter(t=>t.academic_year_id===yearId),optional:true},classes:EditorField={name:'classId',column:'class_id',label:'Class / batch',options:data.classes},sections:EditorField={name:'sectionId',column:'section_id',label:'Section',options:data.sections.filter(s=>s.class_id===classId),optional:true},subjects:EditorField={name:'subjectId',column:'subject_id',label:'Subject',options:data.subjects};
+ let fields:EditorField[]=[];
+ if(entity==='assessment'){fields=[{name:'title',column:'title',label:'Assessment title'}];if(!restricted)fields.push(years,terms,{name:'examinationTypeId',column:'examination_type_id',label:'Examination type',options:data.examTypes.filter(t=>t.status==='active')},{name:'gradingSchemeId',column:'grading_scheme_id',label:'Grading scheme',options:data.gradingSchemes.filter(g=>g.status==='active'),optional:true},classes,sections,subjects,{name:'assessmentDate',column:'assessment_date',label:'Assessment date',type:'date'},{name:'maximumMarks',column:'maximum_marks',label:'Maximum marks',type:'number',min:1},{name:'passingMarks',column:'passing_marks',label:'Passing marks',type:'number',min:0},{name:'weightage',column:'weightage',label:'Weightage %',type:'number',min:1,max:100});}
+ if(entity==='exam_type')fields=[{name:'name',column:'name',label:'Name'},{name:'code',column:'code',label:'Code'},{name:'assessmentMode',column:'assessment_mode',label:'Mode',choices:['written','oral','practical','project','mixed'],disabled:used},{name:'defaultWeightage',column:'default_weightage',label:'Default weightage %',type:'number',min:1,max:100,disabled:used},{name:'requiresApproval',column:'requires_approval',label:'Results require approval',type:'checkbox',disabled:used}];
+ if(entity==='grading_scheme')fields=[{name:'name',column:'name',label:'Name'},{name:'code',column:'code',label:'Code'},{...years,optional:true,disabled:used},{name:'isDefault',column:'is_default',label:'Default scheme for this year',type:'checkbox'}];
+ if(entity==='grade_boundary')fields=[{name:'label',column:'grade_label',label:'Grade label'},{name:'minimumPercentage',column:'minimum_percentage',label:'Minimum %',type:'number',min:0,max:100},{name:'maximumPercentage',column:'maximum_percentage',label:'Maximum %',type:'number',min:0,max:100},{name:'gradePoint',column:'grade_point',label:'Grade point',type:'number',min:0,max:10,optional:true},{name:'remarks',column:'remarks',label:'Remarks',optional:true},{name:'isPassing',column:'is_passing',label:'Passing grade',type:'checkbox'}];
+ if(entity==='exam')fields=[{name:'examName',column:'exam_name',label:'Examination name'},{name:'examType',column:'exam_type',label:'Examination category'},years,terms,classes,sections,subjects,{name:'examDate',column:'exam_date',label:'Examination date',type:'date'},{name:'startsAt',column:'starts_at',label:'Starts at',type:'time'},{name:'endsAt',column:'ends_at',label:'Ends at',type:'time'},{name:'roomName',column:'room_name',label:'Room',optional:true},{name:'invigilatorId',column:'invigilator_staff_id',label:'Invigilator',options:data.staff,optional:true},{name:'maximumMarks',column:'maximum_marks',label:'Maximum marks',type:'number',min:1,max:1000},{name:'notes',column:'notes',label:'Instructions / notes',type:'textarea',optional:true}];
+ if(entity==='event')fields=[{name:'title',column:'title',label:'Event title'},{...years,optional:true},{name:'eventType',column:'event_type',label:'Event type',choices:['school','holiday','meeting','examination','sports']},{name:'audience',column:'audience',label:'Audience',choices:['all','students','parents','staff']},{name:'startsOn',column:'starts_on',label:'Starts on',type:'date'},{name:'endsOn',column:'ends_on',label:'Ends on',type:'date'},{name:'startsAt',column:'starts_at',label:'Starts at',type:'time',optional:true},{name:'endsAt',column:'ends_at',label:'Ends at',type:'time',optional:true},{name:'location',column:'location',label:'Location',optional:true},{name:'description',column:'description',label:'Description',type:'textarea',optional:true}];
+ return <form className="exam-form exam-edit-form" onSubmit={e=>{e.preventDefault();const changes:Record<string,unknown>=Object.fromEntries(new FormData(e.currentTarget));for(const f of fields)if(f.type==='checkbox'&&!f.disabled)changes[f.name]=changes[f.name]==='on';void save(changes);}}><header><div><h2>Edit {entity.replaceAll('_',' ')}</h2><p>{restricted?'Marks or result history exist: only the assessment title can change.':used?'Linked assessments preserve grading policy; descriptive fields remain editable.':'Update the record below. Changes are validated and audited.'}</p></div></header><fieldset disabled={busy}><div className="exam-edit-fields">{fields.map(f=><label className={f.type==='checkbox'?'check-label':f.type==='textarea'?'exam-edit-wide':''} key={f.name}>{f.label}{f.options||f.choices?<select name={f.name} disabled={f.disabled} defaultValue={String(row[f.column]??'')} required={!f.optional} onChange={e=>{if(f.name==='classId')setClassId(e.target.value);if(f.name==='academicYearId')setYearId(e.target.value);}}>{f.optional&&<option value="">None / school-wide</option>}{f.options?f.options.map(o=><option key={o.id} value={o.id}>{o.name}</option>):f.choices?.map(v=><option key={v} value={v}>{v}</option>)}{row[f.column]&&f.options&&!f.options.some(o=>o.id===row[f.column])?<option value={String(row[f.column])}>Current selection (inactive)</option>:null}</select>:f.type==='textarea'?<textarea name={f.name} defaultValue={String(row[f.column]||'')} rows={3} maxLength={500}/>:f.type==='checkbox'?<input name={f.name} type="checkbox" defaultChecked={Boolean(row[f.column])} disabled={f.disabled}/>:<input name={f.name} type={f.type||'text'} defaultValue={String(row[f.column]??'')} required={!f.optional} disabled={f.disabled} min={f.min} max={f.max} step={f.name==='gradePoint'?'0.01':f.type==='number'?'1':undefined} maxLength={f.name==='code'?20:140}/>}</label>)}</div><footer><button type="button" onClick={cancel}>Cancel editing</button><button disabled={busy}>{busy?'Saving…':'Save changes'}</button></footer></fieldset></form>;
 }

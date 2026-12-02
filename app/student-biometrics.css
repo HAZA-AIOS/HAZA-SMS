@@ -1,0 +1,6 @@
+.student-biometric-shell{display:grid;gap:16px}.student-biometric-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;border:1px solid #30294b;border-radius:14px;background:#10162d;padding:16px}.student-biometric-heading h2{margin:0;color:#fff}.student-biometric-heading p{margin:4px 0 0;color:#9690b8}.student-biometric-heading span{padding:7px 11px;border-radius:999px;font-size:11px;font-weight:800}.student-biometric-heading .ready{color:#86efac;background:#14532d}.student-biometric-heading .warning{color:#fcd34d;background:#713f12}.student-biometric-tabs{display:flex;flex-wrap:wrap;gap:8px}.student-biometric-tabs button{border:1px solid #3c3658;border-radius:10px;background:#10162d;padding:10px 13px;color:#c4b5fd;font-weight:800}.student-biometric-tabs button.active{color:#fff;background:#6d28d9;border-color:#7c3aed}.guardian-consent-note{padding:10px 12px;border-radius:9px;background:#251c4a;color:#c4b5fd}@media(max-width:720px){.student-biometric-heading{align-items:flex-start;flex-direction:column}}
+
+.student-device-setup { max-width: 42rem; }
+.student-device-setup label { display: grid; gap: 6px; }
+.student-device-setup .student-device-confirm { display: flex; align-items: flex-start; gap: 10px; }
+.student-device-confirm input[type="checkbox"] { width: 1.1rem; min-height: 1.1rem; flex: 0 0 auto; margin-top: 2px; }

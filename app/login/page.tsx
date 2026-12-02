@@ -2,6 +2,7 @@ import Link from "next/link";
 import { chatGPTSignInPath, getChatGPTUser } from "../chatgpt-auth";
 import { isPlatformAdminEmail } from "../../lib/subscriptions";
 import AuthVisualShell from "../AuthVisualShell";
+import ManagedLoginForm from "../ManagedLoginForm";
 
 export const dynamic = "force-dynamic";
 
@@ -15,27 +16,19 @@ export default async function LoginPage() {
           <div className="mb-8">
             <span className="text-xs font-black uppercase tracking-[.22em] text-fuchsia-200/75">Secure access</span>
             <h2 className="mt-3 text-3xl font-black tracking-tight">{user ? "Welcome back" : "Sign in to HAZA-SMS"}</h2>
-            <p className="mt-2 text-sm leading-6 text-violet-100/65">Use the email address registered or invited by your school.</p>
+            <p className="mt-2 text-sm leading-6 text-violet-100/65">Use the school account created for you, or continue with a verified email invitation.</p>
           </div>
 
           <div className="space-y-5">
-            <div>
-              <span className="mb-2 block text-sm font-bold text-white/85">Email account</span>
-              <div className="flex min-h-14 items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 text-sm text-white/75 shadow-inner">
-                <span aria-hidden="true">✉</span>
-                <span className="truncate">{user?.email ?? "Your registered email address"}</span>
-              </div>
-            </div>
-
             {user ? (
               <a href={dashboardPath} className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-gradient-to-r from-violet-500 via-fuchsia-500 to-purple-700 px-5 text-base font-black text-white shadow-lg shadow-fuchsia-950/40 transition hover:-translate-y-0.5 hover:brightness-110">Open my dashboard</a>
             ) : (
-              <a href={signInPath} target="_top" className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-gradient-to-r from-violet-500 via-fuchsia-500 to-purple-700 px-5 text-base font-black text-white shadow-lg shadow-fuchsia-950/40 transition hover:-translate-y-0.5 hover:brightness-110">Continue with email</a>
+              <ManagedLoginForm />
             )}
 
             <div className="rounded-2xl border border-white/10 bg-black/10 p-4 text-sm leading-6 text-violet-100/65">
-              <strong className="block text-white/90">No separate dashboard password</strong>
-              HAZA-SMS verifies your email securely and never displays or stores a school dashboard password.
+              <strong className="block text-white/90">Invited owner or adult user?</strong>
+              <a href={signInPath} target="_top" className="font-bold text-fuchsia-200 underline underline-offset-4">Continue with verified email</a>. Students, parents and staff can use credentials issued by the school administrator.
             </div>
 
             <p className="text-center text-sm text-violet-100/70">

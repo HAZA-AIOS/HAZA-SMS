@@ -62,7 +62,7 @@ export async function GET() {
     );
   const denied = await requireCampusAccess(auth, campusId, "timetable.view");
   if (denied) return denied;
-  await seedSchedules(auth.organizationId, campusId);
+  if(auth.permissions.has("timetable.manage"))await seedSchedules(auth.organizationId, campusId);
   const [
     schedules,
     periods,
@@ -97,12 +97,12 @@ export async function GET() {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT id,name FROM classes WHERE organization_id=?1 AND status='active' AND (campus_id IS NULL OR campus_id=?2) ORDER BY sort_order,name",
+      "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' AND (cl.campus_id IS NULL OR cl.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,cl.name",
     )
       .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT id,name,class_id FROM sections WHERE organization_id=?1 AND campus_id=?2 AND status='active' ORDER BY name",
+      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.campus_id=?2 AND se.status='active' ORDER BY g.sort_order,cl.sort_order,se.name",
     )
       .bind(auth.organizationId, campusId)
       .all(),
@@ -132,6 +132,18 @@ export async function GET() {
       .bind(auth.organizationId, campusId)
       .all(),
   ]);
+  const personal=Boolean(!auth.organizationWide&&(auth.personalStaff||auth.linkedStaffId));
+  if(personal){
+    const staffId=auth.linkedStaffId||'__unlinked_staff__';
+    substitutions.results=substitutions.results.filter(v=>v.original_staff_id===staffId||v.substitute_staff_id===staffId);
+    const cover=new Set(substitutions.results.map(v=>v.timetable_entry_id));
+    entries.results=entries.results.filter(v=>v.staff_id===staffId||cover.has(v.id));
+    teachers.results=teachers.results.filter(v=>v.id===staffId);
+    teacherConflicts.results=teacherConflicts.results.filter(v=>v.staff_id===staffId);roomConflicts.results=[];
+    classes.results=classes.results.filter(v=>entries.results.some(e=>e.class_id===v.id));
+    sections.results=sections.results.filter(v=>entries.results.some(e=>e.section_id===v.id));
+    subjects.results=subjects.results.filter(v=>entries.results.some(e=>e.subject_id===v.id));
+  }
   const workload = (teachers.results as Record<string, unknown>[]).map(
     (teacher) => {
       const assigned = (entries.results as Record<string, unknown>[]).filter(
@@ -155,6 +167,7 @@ export async function GET() {
   return Response.json(
     {
       campusId,
+      selfService: personal,
       schedules: schedules.results,
       periods: periods.results,
       entries: entries.results,

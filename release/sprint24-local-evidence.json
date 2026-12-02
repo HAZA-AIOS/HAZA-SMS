@@ -1,0 +1,34 @@
+{
+  "runAt": "2026-11-03T06:02:50.172Z",
+  "scope": "isolated fictional local rehearsal; no production access or writes",
+  "migrations": 88,
+  "recovery": {
+    "passed": true,
+    "databaseIntegrity": "ok",
+    "foreignKeyViolations": 0,
+    "tablesCompared": 238,
+    "rowsCompared": 155,
+    "fileObjectsVerified": 1,
+    "fileBytesVerified": 137350,
+    "snapshotSha256": "4e37fb3c565875ae57b77d21e6fd68e50dff349b1a3a8a26bd961dcffd8d1df0",
+    "recoveryMs": 1304.33,
+    "recoveryPoint": "fictional snapshot created during this run"
+  },
+  "localLoad": {
+    "passed": true,
+    "concurrentClients": 25,
+    "successfulReads": 100,
+    "expectedCrossLearnerDenials": 25,
+    "unexpectedFailures": 0,
+    "p50Ms": 12.21,
+    "p95Ms": 142.44,
+    "maxMs": 160.84,
+    "elapsedMs": 207.78,
+    "scenario": "Real personal student GET handler through a local HTTP server, 25 clients; not a Cloudflare/D1 production load test"
+  },
+  "notProven": [
+    "production-equivalent snapshot recovery and all actual R2 bytes",
+    "production timed-submission load at school concurrency",
+    "physical devices or assistive technology"
+  ]
+}

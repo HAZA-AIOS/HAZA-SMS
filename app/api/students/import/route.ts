@@ -1,26 +1,176 @@
+import {admissionCsvTemplate,importAdmissionCsv} from "./admission";
+import {isAdmissionCsv} from "../../../../lib/admission-csv";
 import { env } from "cloudflare:workers";
 import { authorize } from "../../../../lib/authorization";
 import { parseCsv } from "../../../../lib/csv";
 import { enforceRateLimit, requireSameOrigin } from "../../../../lib/security";
 
-export const dynamic="force-dynamic";
-const date=/^\d{4}-\d{2}-\d{2}$/;
-const allowedHeaders=new Set(["admission_number","first_name","last_name","preferred_name","gender","date_of_birth","blood_group","nationality","religion","national_id","place_of_birth","mother_tongue","domicile_district","identity_mark","admission_category","admission_source","previous_admission_number","phone","email","address_line1","address_line2","city","province","postal_code","emergency_contact_name","emergency_contact_phone","emergency_contact_relation","allergies","dietary_requirements","special_needs","accessibility_notes","doctor_name","doctor_phone","vaccination_notes","medical_notes","previous_school","previous_class","profile_notes","enrollment_status","admitted_on","campus_code","campus_name","academic_year","class_code","class_name","section_code","section_name","roll_number"]);
-const get=(row:Record<string,string>,key:string,length=300)=>(row[key]??"").trim().slice(0,length);
-export async function POST(request:Request){
-  const sameOrigin=requireSameOrigin(request);if(sameOrigin)return sameOrigin;const auth=await authorize("students.import");if(!auth)return Response.json({error:"You do not have permission to import students."},{status:403});if(!await enforceRateLimit(auth,"student.bulk_import",10,600))return Response.json({error:"Import limit reached. Try again later."},{status:429});
-  const data=await request.formData(),file=data.get("file"),mode=String(data.get("mode")??"validate");if(!(file instanceof File)||file.size<1||file.size>2*1024*1024||!file.name.toLowerCase().endsWith(".csv"))return Response.json({error:"Choose a CSV file up to 2 MB."},{status:400});
-  const parsed=parseCsv(await file.text());if(parsed.length<2)return Response.json({error:"The CSV must include a header and at least one student."},{status:400});if(parsed.length>401)return Response.json({error:"Import a maximum of 400 students at one time."},{status:400});
-  const headers=parsed[0].map(v=>v.toLowerCase().replace(/\s+/g,"_"));if(new Set(headers).size!==headers.length||headers.some(h=>!allowedHeaders.has(h)))return Response.json({error:"The CSV contains duplicate or unsupported columns.",supported:[...allowedHeaders]},{status:400});if(!headers.includes("first_name")||!headers.includes("campus_code"))return Response.json({error:"first_name and campus_code columns are required."},{status:400});
-  const [campuses,classes,sections,years,existing]=await Promise.all([env.DB.prepare("SELECT id,upper(code) code FROM campuses WHERE organization_id=?1 AND status='active'").bind(auth.organizationId).all<{id:string;code:string}>(),env.DB.prepare("SELECT id,campus_id,upper(code) code FROM classes WHERE organization_id=?1 AND status='active'").bind(auth.organizationId).all<{id:string;campus_id:string|null;code:string}>(),env.DB.prepare("SELECT id,campus_id,class_id,upper(code) code FROM sections WHERE organization_id=?1 AND status='active'").bind(auth.organizationId).all<{id:string;campus_id:string;class_id:string;code:string}>(),env.DB.prepare("SELECT id,lower(name) name,is_current FROM academic_years WHERE organization_id=?1").bind(auth.organizationId).all<{id:string;name:string;is_current:number}>(),env.DB.prepare("SELECT upper(admission_number) admission_number FROM students WHERE organization_id=?1").bind(auth.organizationId).all<{admission_number:string}>()]);
-  const campusMap=new Map(campuses.results.map(v=>[v.code,v.id])),existingNumbers=new Set(existing.results.map(v=>v.admission_number)),seen=new Set<string>(),validRows:{row:number;data:Record<string,string>;campusId:string;classId:string|null;sectionId:string|null;yearId:string|null;admissionNumber:string}[]=[],errors:{row:number;field:string;message:string}[]=[];
-  parsed.slice(1).forEach((values,index)=>{const rowNumber=index+2,row=Object.fromEntries(headers.map((h,i)=>[h,(values[i]??"").trim()])),first=get(row,"first_name",80),campusCode=get(row,"campus_code",40).toUpperCase(),campusId=campusMap.get(campusCode),gender=get(row,"gender",20).toLowerCase(),dob=get(row,"date_of_birth",10),admitted=get(row,"admitted_on",10),email=get(row,"email",160),classCode=get(row,"class_code",40).toUpperCase(),sectionCode=get(row,"section_code",40).toUpperCase(),yearName=get(row,"academic_year",80).toLowerCase();let admissionNumber=get(row,"admission_number",40).toUpperCase();
-    if(!first)errors.push({row:rowNumber,field:"first_name",message:"First name is required."});if(!campusId)errors.push({row:rowNumber,field:"campus_code",message:`Campus code ${campusCode||"is missing"} was not found.`});if(gender&&!['male','female','other'].includes(gender))errors.push({row:rowNumber,field:"gender",message:"Use male, female or other."});if(dob&&!date.test(dob))errors.push({row:rowNumber,field:"date_of_birth",message:"Use YYYY-MM-DD."});if(admitted&&!date.test(admitted))errors.push({row:rowNumber,field:"admitted_on",message:"Use YYYY-MM-DD."});if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))errors.push({row:rowNumber,field:"email",message:"Email is invalid."});
-    if(!admissionNumber)admissionNumber=`IMP-${Date.now().toString(36).toUpperCase()}-${rowNumber}`;if(existingNumbers.has(admissionNumber)||seen.has(admissionNumber))errors.push({row:rowNumber,field:"admission_number",message:"Admission number already exists."});seen.add(admissionNumber);
-    const schoolClass=classCode?classes.results.find(v=>v.code===classCode&&(!v.campus_id||v.campus_id===campusId)):null;if(classCode&&!schoolClass)errors.push({row:rowNumber,field:"class_code",message:"Class code is not valid for this campus."});const section=sectionCode&&schoolClass?sections.results.find(v=>v.code===sectionCode&&v.campus_id===campusId&&v.class_id===schoolClass.id):null;if(sectionCode&&!section)errors.push({row:rowNumber,field:"section_code",message:"Section code is not valid for this class."});const year=yearName?years.results.find(v=>v.name===yearName):years.results.find(v=>v.is_current);if((classCode||sectionCode)&&!year)errors.push({row:rowNumber,field:"academic_year",message:"Academic year was not found and no current year is set."});
-    validRows.push({row:rowNumber,data:row,campusId:campusId??"",classId:schoolClass?.id??null,sectionId:section?.id??null,yearId:year?.id??null,admissionNumber});
+export const dynamic = "force-dynamic";
+
+const expectedHeaders = [
+  "admission_no", "admission_date", "batch_title", "student_name",
+  "father_name", "student_cnic", "father_cnic", "father_contact_no",
+  "mother_occupation", "address", "per_month_fee", "balance_due",
+] as const;
+const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+const normalizeHeader = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+const decodeHtml = (value: string) => value
+  .replace(/<br\s*\/?\s*>/gi, " ")
+  .replace(/<[^>]+>/g, " ")
+  .replace(/&nbsp;|&#160;/gi, " ")
+  .replace(/&amp;/gi, "&")
+  .replace(/&quot;/gi, '"')
+  .replace(/&#39;|&apos;/gi, "'")
+  .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+  .replace(/\s+/g, " ")
+  .trim();
+const parseHtmlTable = (source: string) => {
+  const tableRows = [...source.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((row) =>
+    [...row[1].matchAll(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((cell) => ({ kind: cell[1].toLowerCase(), value: decodeHtml(cell[2]) })),
+  );
+  const headerIndex = tableRows.findIndex((row) => row.length === expectedHeaders.length && row.every((cell, index) => normalizeHeader(cell.value) === expectedHeaders[index]));
+  if (headerIndex < 0) return [];
+  return [
+    tableRows[headerIndex].map((cell) => cell.value),
+    ...tableRows.slice(headerIndex + 1)
+      .filter((row) => row.length === expectedHeaders.length && row.every((cell) => cell.kind === "td"))
+      .map((row) => row.map((cell) => cell.value)),
+  ];
+};
+const parseStudentFile = (source: string) => /<table\b|<tr\b/i.test(source) ? parseHtmlTable(source) : parseCsv(source);
+const normalizeDate = (value: string) => {
+  const trimmed = value.trim();
+  if (isoDate.test(trimmed)) return trimmed;
+  const local = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(trimmed);
+  return local ? `${local[3]}-${local[2]}-${local[1]}` : trimmed;
+};
+const legacyGradeCode = (title: string) => {
+  const value = title.toLowerCase();
+  if (/reception\s*1|\bprep\b/.test(value)) return "R1";
+  if (/reception\s*2|\bnursery\b/.test(value)) return "R2";
+  if (/\bone\b|\(1\)/.test(value)) return "G1";
+  if (/\btwo\b|\(2\)/.test(value)) return "G2";
+  if (/\bthree\b|\(3\)/.test(value)) return "G3";
+  if (/\bfour\b|\(4\)/.test(value)) return "G4";
+  if (/\bfive\b|\(5\)/.test(value)) return "G5";
+  if (/\bsix\b|\(6\)/.test(value)) return "G6";
+  if (/\bseven\b|\(7\)/.test(value)) return "G7";
+  if (/\beight\b|\(8\)/.test(value)) return "G8";
+  return null;
+};
+const batchBaseTitle = (title: string) => title.replace(/\s*\(\d{4}\s*[-–]\s*\d{4}\)\s*$/i, "").trim();
+const batchSection = (title: string) => {
+  const base = batchBaseTitle(title), separator = base.lastIndexOf("-");
+  return separator >= 0 ? base.slice(separator + 1).trim().toLowerCase() : "";
+};
+const clean = (row: Record<string, string>, key: string, length = 300) => (row[key] ?? "").trim().slice(0, length);
+const money = (value: string) => {
+  const normalized = value.replace(/\b(?:rs|pkr)\.?/gi, "").replaceAll(",", "").trim();
+  return normalized === "" ? 0 : Number(normalized);
+};
+const splitName = (value: string) => {
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  return { firstName: parts.shift() ?? "", lastName: parts.join(" ") || null };
+};
+
+type ImportRow = {
+  row: number;
+  data: Record<string, string>;
+  campusId: string;
+  classId: string;
+  sectionId: string | null;
+  yearId: string;
+  admissionNumber: string;
+  monthlyFee: number;
+  openingBalance: number;
+};
+
+export async function GET(request:Request){return admissionCsvTemplate(request);}
+
+export async function POST(request: Request) {
+  const sameOrigin = requireSameOrigin(request);
+  if (sameOrigin) return sameOrigin;
+  const auth = await authorize("students.import");
+  if (!auth) return Response.json({ error: "You do not have permission to import students." }, { status: 403 });
+  if (!(await enforceRateLimit(auth, "student.bulk_import", 120, 600))) return Response.json({ error: "Import limit reached. Try again later." }, { status: 429 });
+
+  const form = await request.formData(), file = form.get("file"), mode = String(form.get("mode") ?? "validate"), requestedCampusId = String(form.get("campusId") ?? "").trim(), targetCampus = auth.campuses.find((campus) => campus.id === requestedCampusId);
+  if (!targetCampus) return Response.json({ error: "Select the campus that should receive this student import." }, { status: 400 });
+  if (!(file instanceof File) || file.size < 1 || file.size > 2 * 1024 * 1024 || !file.name.toLowerCase().endsWith(".csv")) return Response.json({ error: "Choose a CSV file up to 2 MB." }, { status: 400 });
+  const source=await file.text();
+  if(isAdmissionCsv(parseCsv(source)))return importAdmissionCsv(source,form,auth,request);
+  const parsed = parseStudentFile(source);
+  if (parsed.length < 2) return Response.json({ error: "The CSV must include a header and at least one student." }, { status: 400 });
+  if (parsed.length > 401) return Response.json({ error: "Import a maximum of 400 students at one time." }, { status: 400 });
+  const headers = parsed[0].map(normalizeHeader);
+  if (headers.length !== expectedHeaders.length || headers.some((header, index) => header !== expectedHeaders[index])) return Response.json({ error: "Use the supplied student CSV template and keep its 12 columns in the same order.", supported: expectedHeaders }, { status: 400 });
+
+  const [classes, sections, year, existingStudents, guardians] = await Promise.all([
+    env.DB.prepare("SELECT id,campus_id,lower(name) name,upper(code) code FROM classes WHERE organization_id=?1 AND status='active'").bind(auth.organizationId).all<{ id: string; campus_id: string | null; name: string; code: string }>(),
+    env.DB.prepare("SELECT id,campus_id,class_id,lower(name) name,lower(code) code FROM sections WHERE organization_id=?1 AND status='active'").bind(auth.organizationId).all<{ id: string; campus_id: string; class_id: string; name: string; code: string }>(),
+    env.DB.prepare("SELECT id FROM academic_years WHERE organization_id=?1 AND is_current=1 AND status!='archived' LIMIT 1").bind(auth.organizationId).first<{ id: string }>(),
+    env.DB.prepare("SELECT upper(admission_number) admission_number FROM students WHERE organization_id=?1").bind(auth.organizationId).all<{ admission_number: string }>(),
+    env.DB.prepare("SELECT id,lower(coalesce(national_id,'')) national_id,lower(primary_phone) primary_phone FROM guardians WHERE organization_id=?1 AND status='active'").bind(auth.organizationId).all<{ id: string; national_id: string; primary_phone: string }>(),
+  ]);
+  const existingNumbers = new Set(existingStudents.results.map((row) => row.admission_number)), seenNumbers = new Set<string>(), rows: ImportRow[] = [], errors: { row: number; field: string; message: string }[] = [];
+
+  parsed.slice(1).forEach((values, index) => {
+    const rowNumber = index + 2, data = Object.fromEntries(headers.map((header, valueIndex) => [header, values[valueIndex] ?? ""]));
+    const admissionNumber = clean(data, "admission_no", 40).toUpperCase(), admittedOn = normalizeDate(clean(data, "admission_date", 10)), rawBatchTitle = clean(data, "batch_title", 120), batchTitle = rawBatchTitle.toLowerCase(), studentName = clean(data, "student_name", 160), monthlyFee = money(clean(data, "per_month_fee", 30)), openingBalance = money(clean(data, "balance_due", 30));
+    data.admission_date = admittedOn;
+    const gradeCode = legacyGradeCode(batchTitle), baseTitle = batchBaseTitle(batchTitle), sectionTitle = batchSection(batchTitle);
+    const classMatches = classes.results.filter((item) => {
+      const matchesTitle = item.name === batchTitle || item.name === baseTitle || (!!gradeCode && item.code.endsWith(`-${gradeCode}`));
+      const allowedCampus = item.campus_id === null || auth.allowedCampusIds.has(item.campus_id);
+      const selectedCampus = item.campus_id === null || item.campus_id === requestedCampusId;
+      return matchesTitle && allowedCampus && selectedCampus;
+    });
+    const schoolClass = classMatches[0], campusId = schoolClass?.campus_id ?? requestedCampusId;
+    const sectionId = sections.results.find((item) => item.class_id === schoolClass?.id && item.campus_id === campusId && (item.name === sectionTitle || item.code === sectionTitle))?.id ?? null;
+    if (!admissionNumber) errors.push({ row: rowNumber, field: "Admission No", message: "Required." });
+    if (admissionNumber && (existingNumbers.has(admissionNumber) || seenNumbers.has(admissionNumber))) errors.push({ row: rowNumber, field: "Admission No", message: "Already exists." });
+    if (!admittedOn || !isoDate.test(admittedOn)) errors.push({ row: rowNumber, field: "Admission Date", message: "Use DD-MM-YYYY or YYYY-MM-DD." });
+    if (!batchTitle) errors.push({ row: rowNumber, field: "Batch Title", message: "Required." });
+    else if (classMatches.length === 0) errors.push({ row: rowNumber, field: "Batch Title", message: "No active class/batch with this title was found in the selected campus." });
+    else if (classMatches.length > 1) errors.push({ row: rowNumber, field: "Batch Title", message: "This title exists in more than one campus; select a campus before importing." });
+    else if (!campusId) errors.push({ row: rowNumber, field: "Batch Title", message: "Select a campus before importing school-wide classes." });
+    if (!studentName) errors.push({ row: rowNumber, field: "Student Name", message: "Required." });
+    if (!Number.isFinite(monthlyFee) || monthlyFee < 0 || !Number.isInteger(monthlyFee)) errors.push({ row: rowNumber, field: "Per Month Fee", message: "Enter a whole PKR amount of zero or more." });
+    if (!Number.isFinite(openingBalance) || !Number.isInteger(openingBalance)) errors.push({ row: rowNumber, field: "Balance Due", message: "Enter a whole PKR amount. Use a negative amount for an advance/credit balance." });
+    if (!year) errors.push({ row: rowNumber, field: "Batch Title", message: "Set the current academic year before importing." });
+    seenNumbers.add(admissionNumber);
+    rows.push({ row: rowNumber, data, campusId, classId: schoolClass?.id ?? "", sectionId, yearId: year?.id ?? "", admissionNumber, monthlyFee, openingBalance });
   });
-  if(mode!=="commit"||errors.length)return Response.json({ok:errors.length===0,mode:"validation",total:validRows.length,valid:validRows.length-new Set(errors.map(e=>e.row)).size,invalid:new Set(errors.map(e=>e.row)).size,errors:errors.slice(0,200)});
-  const statements=[];for(const item of validRows){const r=item.data,id=crypto.randomUUID();statements.push(env.DB.prepare(`INSERT INTO students (id,organization_id,home_campus_id,admission_number,first_name,last_name,preferred_name,gender,date_of_birth,blood_group,nationality,religion,national_id,place_of_birth,mother_tongue,domicile_district,identity_mark,admission_category,admission_source,previous_admission_number,phone,email,address_line1,address_line2,city,province,postal_code,emergency_contact_name,emergency_contact_phone,emergency_contact_relation,allergies,dietary_requirements,special_needs,accessibility_notes,doctor_name,doctor_phone,vaccination_notes,medical_notes,previous_school,previous_class,profile_notes,enrollment_status,admitted_on) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,'active',?42)`).bind(id,auth.organizationId,item.campusId,item.admissionNumber,get(r,"first_name",80),get(r,"last_name",80)||null,get(r,"preferred_name",80)||null,get(r,"gender",20)||null,get(r,"date_of_birth",10)||null,get(r,"blood_group",10)||null,get(r,"nationality",60)||null,get(r,"religion",60)||null,get(r,"national_id",40)||null,get(r,"place_of_birth",100)||null,get(r,"mother_tongue",60)||null,get(r,"domicile_district",100)||null,get(r,"identity_mark",160)||null,get(r,"admission_category",60)||null,get(r,"admission_source",100)||null,get(r,"previous_admission_number",40)||null,get(r,"phone",30)||null,get(r,"email",160)||null,get(r,"address_line1")||null,get(r,"address_line2")||null,get(r,"city",80)||null,get(r,"province",80)||null,get(r,"postal_code",20)||null,get(r,"emergency_contact_name",120)||null,get(r,"emergency_contact_phone",30)||null,get(r,"emergency_contact_relation",40)||null,get(r,"allergies",500)||null,get(r,"dietary_requirements",500)||null,get(r,"special_needs",500)||null,get(r,"accessibility_notes",500)||null,get(r,"doctor_name",120)||null,get(r,"doctor_phone",30)||null,get(r,"vaccination_notes",500)||null,get(r,"medical_notes",1000)||null,get(r,"previous_school",160)||null,get(r,"previous_class",80)||null,get(r,"profile_notes",1000)||null,get(r,"admitted_on",10)||null));if(item.classId&&item.yearId)statements.push(env.DB.prepare("INSERT INTO enrollments (id,organization_id,student_id,academic_year_id,campus_id,class_id,section_id,roll_number,status,enrolled_on) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'active',?9)").bind(crypto.randomUUID(),auth.organizationId,id,item.yearId,item.campusId,item.classId,item.sectionId,get(r,"roll_number",40)||null,get(r,"admitted_on",10)||new Date().toISOString().slice(0,10)));}
-  statements.push(env.DB.prepare("INSERT INTO audit_logs (id,organization_id,actor_user_id,action,entity_type,outcome,metadata_json) VALUES (?1,?2,?3,'student.bulk_import','students','success',?4)").bind(crypto.randomUUID(),auth.organizationId,auth.userId,JSON.stringify({count:validRows.length,file:file.name.slice(0,120)})));try{await env.DB.batch(statements);return Response.json({ok:true,mode:"commit",imported:validRows.length});}catch{return Response.json({error:"The import could not be completed; the validated batch was not applied."},{status:409});}
+
+  if (mode !== "commit" || errors.length) {
+    const invalidRows = new Set(errors.map((error) => error.row)).size;
+    return Response.json({ ok: errors.length === 0, mode: "validation", total: rows.length, valid: rows.length - invalidRows, invalid: invalidRows, errors: errors.slice(0, 200) });
+  }
+
+  const guardianByNationalId = new Map(guardians.results.filter((row) => row.national_id).map((row) => [row.national_id, row.id])), guardianByPhone = new Map(guardians.results.filter((row) => row.primary_phone).map((row) => [row.primary_phone, row.id])), statements = [];
+  for (const item of rows) {
+    const studentId = crypto.randomUUID(), student = splitName(clean(item.data, "student_name", 160)), father = splitName(clean(item.data, "father_name", 160)), fatherCnic = clean(item.data, "father_cnic", 40), fatherPhone = clean(item.data, "father_contact_no", 30), address = clean(item.data, "address", 500);
+    statements.push(
+      env.DB.prepare("INSERT INTO students (id,organization_id,home_campus_id,admission_number,first_name,last_name,national_id,address_line1,mother_occupation,monthly_fee,opening_balance_due,enrollment_status,admitted_on) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'active',?12)").bind(studentId, auth.organizationId, item.campusId, item.admissionNumber, student.firstName, student.lastName, clean(item.data, "student_cnic", 40) || null, address || null, clean(item.data, "mother_occupation", 120) || null, item.monthlyFee, item.openingBalance, clean(item.data, "admission_date", 10)),
+      env.DB.prepare("INSERT INTO enrollments (id,organization_id,student_id,academic_year_id,campus_id,class_id,section_id,status,enrolled_on) VALUES (?1,?2,?3,?4,?5,?6,?7,'active',?8)").bind(crypto.randomUUID(), auth.organizationId, studentId, item.yearId, item.campusId, item.classId, item.sectionId, clean(item.data, "admission_date", 10)),
+    );
+    if (father.firstName || fatherCnic || fatherPhone) {
+      const cnicKey = fatherCnic.toLowerCase(), phoneKey = fatherPhone.toLowerCase();
+      let guardianId = guardianByNationalId.get(cnicKey) ?? guardianByPhone.get(phoneKey);
+      if (!guardianId) {
+        guardianId = crypto.randomUUID();
+        statements.push(env.DB.prepare("INSERT INTO guardians (id,organization_id,first_name,last_name,national_id,primary_phone,address,status) VALUES (?1,?2,?3,?4,?5,?6,?7,'active')").bind(guardianId, auth.organizationId, father.firstName || "Father", father.lastName, fatherCnic || null, fatherPhone || "Not provided", address || null));
+        if (cnicKey) guardianByNationalId.set(cnicKey, guardianId);
+        if (phoneKey) guardianByPhone.set(phoneKey, guardianId);
+      }
+      statements.push(env.DB.prepare("INSERT OR IGNORE INTO student_guardians (student_id,guardian_id,relationship,is_primary,legal_guardian,receives_academic,receives_financial) VALUES (?1,?2,'Father',1,1,1,1)").bind(studentId, guardianId));
+    }
+  }
+  statements.push(env.DB.prepare("INSERT INTO audit_logs (id,organization_id,actor_user_id,action,entity_type,outcome,metadata_json) VALUES (?1,?2,?3,'student.bulk_import','students','success',?4)").bind(crypto.randomUUID(), auth.organizationId, auth.userId, JSON.stringify({ count: rows.length, file: file.name.slice(0, 120), template: "student-register-v2" })));
+  try {
+    await env.DB.batch(statements);
+    return Response.json({ ok: true, mode: "commit", imported: rows.length, campusId: targetCampus.id, campusName: targetCampus.name });
+  } catch {
+    return Response.json({ error: "The import could not be completed; the validated batch was not applied." }, { status: 409 });
+  }
 }

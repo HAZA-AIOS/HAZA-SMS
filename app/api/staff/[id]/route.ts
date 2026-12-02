@@ -1,9 +1,78 @@
+import {loadOfficeStaffPersonalProfile} from "../../../../lib/staff-personal-profile";
+import {staffProfileValues,staffFinancialValues,staffProfileFields,staffFinancialFields} from "../../../../lib/staff-profile";
 import { env } from "cloudflare:workers";
-import { authorize } from "../../../../lib/authorization";
+import { authorize,requireCampusAccess } from "../../../../lib/authorization";
 import { requireSameOrigin, safeMetadata } from "../../../../lib/security";
-export const dynamic="force-dynamic";const clean=(v:unknown,n=300)=>typeof v==="string"?v.trim().slice(0,n):"";const validDate=(v:string)=>!v||/^\d{4}-\d{2}-\d{2}$/.test(v);
-export async function GET(_request:Request,{params}:{params:Promise<{id:string}>}){const auth=await authorize("staff.view");if(!auth)return Response.json({error:"Permission denied."},{status:403});const {id}=await params,record=await env.DB.prepare("SELECT s.*,c.name campus_name FROM staff s JOIN campuses c ON c.id=s.campus_id WHERE s.id=?1 AND s.organization_id=?2").bind(id,auth.organizationId).first<Record<string,unknown>>();if(!record)return Response.json({error:"Staff member not found."},{status:404});if(!auth.permissions.has("staff.financial")){delete record.bank_name;delete record.bank_account_title;delete record.bank_account_number;delete record.tax_number;delete record.base_salary;delete record.payroll_notes;}const [documents,qualifications,experience]=await Promise.all([env.DB.prepare("SELECT d.*,a.original_name,a.size_bytes,a.id asset_id FROM staff_documents d JOIN storage_assets a ON a.id=d.asset_id WHERE d.staff_id=?1 AND d.organization_id=?2 ORDER BY d.created_at DESC").bind(id,auth.organizationId).all(),env.DB.prepare("SELECT * FROM staff_qualifications WHERE staff_id=?1 AND organization_id=?2 ORDER BY completed_on DESC").bind(id,auth.organizationId).all(),env.DB.prepare("SELECT * FROM staff_experience WHERE staff_id=?1 AND organization_id=?2 ORDER BY started_on DESC").bind(id,auth.organizationId).all()]);return Response.json({staff:record,documents:documents.results,qualifications:qualifications.results,experience:experience.results,canViewFinancial:auth.permissions.has("staff.financial")},{headers:{"cache-control":"private, no-store"}});}
-export async function PATCH(request:Request,{params}:{params:Promise<{id:string}>}){const origin=requireSameOrigin(request);if(origin)return origin;const {id}=await params,b=await request.json().catch(()=>null) as Record<string,unknown>|null,action=clean(b?.action,20)||"save",auth=await authorize(action==="archive"||action==="restore"?"staff.archive":action==="financial"?"staff.financial":"staff.edit");if(!auth)return Response.json({error:"Permission denied."},{status:403});const current=await env.DB.prepare("SELECT campus_id,status FROM staff WHERE id=?1 AND organization_id=?2").bind(id,auth.organizationId).first<{campus_id:string;status:string}>();if(!current)return Response.json({error:"Staff member not found."},{status:404});if(action==="financial"){const baseSalary=b?.baseSalary===""||b?.baseSalary==null?null:Number(b.baseSalary);await env.DB.batch([env.DB.prepare("UPDATE staff SET bank_name=?1,bank_account_title=?2,bank_account_number=?3,tax_number=?4,base_salary=?5,payroll_notes=?6,updated_at=unixepoch()*1000 WHERE id=?7 AND organization_id=?8").bind(clean(b?.bankName,100)||null,clean(b?.bankAccountTitle,120)||null,clean(b?.bankAccountNumber,80)||null,clean(b?.taxNumber,80)||null,baseSalary,clean(b?.payrollNotes,600)||null,id,auth.organizationId),env.DB.prepare("INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome) VALUES (?1,?2,?3,?4,'staff.financial.update','staff',?5,'success')").bind(crypto.randomUUID(),auth.organizationId,current.campus_id,auth.userId,id)]);return Response.json({ok:true});}if(action==="archive"||action==="restore"){const status=action==="archive"?"archived":"active";await env.DB.batch([env.DB.prepare("UPDATE staff SET status=?1,archived_at=?2,archived_by=?3,updated_at=unixepoch()*1000 WHERE id=?4 AND organization_id=?5").bind(status,action==="archive"?Date.now():null,action==="archive"?auth.userId:null,id,auth.organizationId),env.DB.prepare("INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome) VALUES (?1,?2,?3,?4,?5,'staff',?6,'success')").bind(crypto.randomUUID(),auth.organizationId,current.campus_id,auth.userId,`staff.${action}`,id)]);return Response.json({ok:true,status});}
-  const fields=["firstName","lastName","preferredName","gender","dateOfBirth","nationalId","nationality","religion","bloodGroup","maritalStatus","phone","alternatePhone","email","address","city","province","emergencyContactName","emergencyContactPhone","emergencyContactRelation","department","designation","employmentType","staffCategory","qualificationSummary","experienceYears","joinedOn","confirmedOn","probationEndsOn","leftOn","leavingReason","profileNotes"] as const;const v=Object.fromEntries(fields.map(k=>[k,clean(b?.[k],k.includes("Notes")||k==="address"?1000:180)]));if(!v.firstName||!v.phone||!v.designation||!v.joinedOn||![v.dateOfBirth,v.joinedOn,v.confirmedOn,v.probationEndsOn,v.leftOn].every(validDate))return Response.json({error:"Complete all required profile fields."},{status:400});
-  let bankName:null|string=null,bankAccountTitle:null|string=null,bankAccountNumber:null|string=null,taxNumber:null|string=null,baseSalary:null|number=null,payrollNotes:null|string=null;if(auth.permissions.has("staff.financial")){bankName=clean(b?.bankName,100)||null;bankAccountTitle=clean(b?.bankAccountTitle,120)||null;bankAccountNumber=clean(b?.bankAccountNumber,80)||null;taxNumber=clean(b?.taxNumber,80)||null;baseSalary=b?.baseSalary===""||b?.baseSalary==null?null:Number(b.baseSalary);payrollNotes=clean(b?.payrollNotes,600)||null;}
-  await env.DB.batch([env.DB.prepare(`UPDATE staff SET first_name=?1,last_name=?2,preferred_name=?3,gender=?4,date_of_birth=?5,national_id=?6,nationality=?7,religion=?8,blood_group=?9,marital_status=?10,phone=?11,alternate_phone=?12,email=?13,address=?14,city=?15,province=?16,emergency_contact_name=?17,emergency_contact_phone=?18,emergency_contact_relation=?19,department=?20,designation=?21,employment_type=?22,staff_category=?23,qualification_summary=?24,experience_years=?25,joined_on=?26,confirmed_on=?27,probation_ends_on=?28,left_on=?29,leaving_reason=?30,profile_notes=?31,bank_name=CASE WHEN ?32=1 THEN ?33 ELSE bank_name END,bank_account_title=CASE WHEN ?32=1 THEN ?34 ELSE bank_account_title END,bank_account_number=CASE WHEN ?32=1 THEN ?35 ELSE bank_account_number END,tax_number=CASE WHEN ?32=1 THEN ?36 ELSE tax_number END,base_salary=CASE WHEN ?32=1 THEN ?37 ELSE base_salary END,payroll_notes=CASE WHEN ?32=1 THEN ?38 ELSE payroll_notes END,updated_at=unixepoch()*1000 WHERE id=?39 AND organization_id=?40`).bind(v.firstName,v.lastName||null,v.preferredName||null,v.gender||null,v.dateOfBirth||null,v.nationalId||null,v.nationality||null,v.religion||null,v.bloodGroup||null,v.maritalStatus||null,v.phone,v.alternatePhone||null,v.email||null,v.address||null,v.city||null,v.province||null,v.emergencyContactName||null,v.emergencyContactPhone||null,v.emergencyContactRelation||null,v.department||null,v.designation,v.employmentType||"full_time",v.staffCategory||"teaching",v.qualificationSummary||null,Number(v.experienceYears)||0,v.joinedOn,v.confirmedOn||null,v.probationEndsOn||null,v.leftOn||null,v.leavingReason||null,v.profileNotes||null,auth.permissions.has("staff.financial")?1:0,bankName,bankAccountTitle,bankAccountNumber,taxNumber,baseSalary,payrollNotes,id,auth.organizationId),env.DB.prepare("INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome,metadata_json) VALUES (?1,?2,?3,?4,'staff.update','staff',?5,'success',?6)").bind(crypto.randomUUID(),auth.organizationId,current.campus_id,auth.userId,id,safeMetadata({financial:auth.permissions.has("staff.financial")}))]);return Response.json({ok:true});}
+export const dynamic = "force-dynamic";
+const clean = (v: unknown, n = 300) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+const validDate = (v: string) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v);
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await authorize("staff.view");
+  if (!auth) return Response.json({ error: "Permission denied." }, { status: 403 });
+  const { id } = await params,
+    record = await env.DB.prepare("SELECT s.*,c.name campus_name FROM staff s JOIN campuses c ON c.id=s.campus_id WHERE s.id=?1 AND s.organization_id=?2").bind(id, auth.organizationId).first<Record<string, unknown>>();
+  if (!record) return Response.json({ error: "Staff member not found." }, { status: 404 });
+  const denied=await requireCampusAccess(auth,String(record.campus_id),"staff.profile");if(denied)return denied;
+  if (!auth.permissions.has("staff.financial")) {
+    delete record.bank_name;
+    delete record.bank_account_title;
+    delete record.bank_account_number;
+    delete record.tax_number;
+    delete record.base_salary;
+    delete record.payroll_notes;
+  }
+  const [documents, qualifications, experience, transfers] = await Promise.all([env.DB.prepare("SELECT d.*,a.original_name,a.size_bytes,a.id asset_id FROM staff_documents d JOIN storage_assets a ON a.id=d.asset_id WHERE d.staff_id=?1 AND d.organization_id=?2 ORDER BY d.created_at DESC").bind(id, auth.organizationId).all(), env.DB.prepare("SELECT * FROM staff_qualifications WHERE staff_id=?1 AND organization_id=?2 ORDER BY completed_on DESC").bind(id, auth.organizationId).all(), env.DB.prepare("SELECT * FROM staff_experience WHERE staff_id=?1 AND organization_id=?2 ORDER BY started_on DESC").bind(id, auth.organizationId).all(), env.DB.prepare("SELECT e.*,fc.name from_campus_name,tc.name to_campus_name,u.display_name performed_by_name FROM staff_transfer_events e JOIN campuses fc ON fc.id=e.from_campus_id JOIN campuses tc ON tc.id=e.to_campus_id LEFT JOIN users u ON u.id=e.performed_by WHERE e.staff_id=?1 AND e.organization_id=?2 ORDER BY e.created_at DESC").bind(id, auth.organizationId).all()]);
+  const personalProfile=auth.permissions.has("staff.edit") && !auth.personalStaff && !auth.personalStudent && !auth.personalParent
+    ? await loadOfficeStaffPersonalProfile(env.DB,auth.organizationId,id) : null;
+  return Response.json(
+    {
+      staff: record,
+      personalProfile,
+      documents: documents.results,
+      qualifications: qualifications.results,
+      experience: experience.results,
+      transfers: transfers.results,
+      canViewFinancial: auth.permissions.has("staff.financial"),
+    },
+    { headers: { "cache-control": "private, no-store" } },
+  );
+}
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const origin = requireSameOrigin(request);
+    if (origin) return origin;
+    const { id } = await params,
+      b = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!b) return Response.json({ error: "Invalid staff update request." }, { status: 400 });
+    const action = clean(b.action, 20) || "save",
+      auth = await authorize(action === "archive" || action === "restore" ? "staff.archive" : action === "financial" ? "staff.financial" : "staff.edit");
+    if (!auth) return Response.json({ error: "Permission denied." }, { status: 403 });
+    const current = await env.DB.prepare("SELECT campus_id,status FROM staff WHERE id=?1 AND organization_id=?2").bind(id, auth.organizationId).first<{ campus_id: string; status: string }>();
+    if (!current) return Response.json({ error: "Staff member not found." }, { status: 404 });
+    const denied=await requireCampusAccess(auth,current.campus_id,"staff.update");if(denied)return denied;
+    if (action === "financial") {
+      const baseSalary = b.baseSalary === "" || b.baseSalary == null ? null : Number(b.baseSalary);
+      if (baseSalary !== null && (!Number.isFinite(baseSalary) || baseSalary < 0)) return Response.json({ error: "Base salary must be a valid amount of zero or more." }, { status: 400 });
+      await env.DB.batch([env.DB.prepare("UPDATE staff SET bank_name=?1,bank_account_title=?2,bank_account_number=?3,tax_number=?4,base_salary=?5,payroll_notes=?6,updated_at=unixepoch()*1000 WHERE id=?7 AND organization_id=?8").bind(clean(b.bankName, 100) || null, clean(b.bankAccountTitle, 120) || null, clean(b.bankAccountNumber, 80) || null, clean(b.taxNumber, 80) || null, baseSalary, clean(b.payrollNotes, 600) || null, id, auth.organizationId), env.DB.prepare("INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome) VALUES (?1,?2,?3,?4,'staff.financial.update','staff',?5,'success')").bind(crypto.randomUUID(), auth.organizationId, current.campus_id, auth.userId, id)]);
+      return Response.json({ ok: true });
+    }
+    if (action === "archive" || action === "restore") {
+      const status = action === "archive" ? "archived" : "active";
+      await env.DB.batch([env.DB.prepare("UPDATE staff SET status=?1,archived_at=?2,archived_by=?3,updated_at=unixepoch()*1000 WHERE id=?4 AND organization_id=?5").bind(status, action === "archive" ? Date.now() : null, action === "archive" ? auth.userId : null, id, auth.organizationId), env.DB.prepare("INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome) VALUES (?1,?2,?3,?4,?5,'staff',?6,'success')").bind(crypto.randomUUID(), auth.organizationId, current.campus_id, auth.userId, `staff.${action}`, id)]);
+      return Response.json({ ok: true, status });
+    }
+    const previous=await env.DB.prepare('SELECT * FROM staff WHERE id=?1 AND organization_id=?2').bind(id,auth.organizationId).first<Record<string,unknown>>();
+    const merged:Record<string,unknown>={};for(const [key,column]of Object.entries(staffProfileFields))merged[key]=b[key]===undefined?String(previous?.[column]??''):b[key];
+    let values:Record<string,string|number|null>;try{values=staffProfileValues(merged);}catch(error){return Response.json({error:(error as Error).message},{status:400});}
+    if(!values.first_name||!values.phone||!values.designation||!values.joined_on)return Response.json({error:'Complete the required staff fields.'},{status:400});
+    if(Object.keys(staffFinancialFields).some(key=>b[key]!==undefined)){
+      if(!auth.permissions.has('staff.financial'))return Response.json({error:'Staff financial permission is required.'},{status:403});
+      try{Object.assign(values,staffFinancialValues(b));}catch(error){return Response.json({error:(error as Error).message},{status:400});}
+    }
+    const columns=Object.keys(values);await env.DB.batch([env.DB.prepare(`UPDATE staff SET ${columns.map((column,i)=>column+'=?'+(i+1)).join(',')},updated_at=unixepoch()*1000 WHERE id=?${columns.length+1} AND organization_id=?${columns.length+2}`).bind(...Object.values(values),id,auth.organizationId),env.DB.prepare("INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome,metadata_json) VALUES (?1,?2,?3,?4,'staff.update','staff',?5,'success',?6)").bind(crypto.randomUUID(),auth.organizationId,current.campus_id,auth.userId,id,safeMetadata({section:'profile'}))]);
+    return Response.json({ ok: true });
+  } catch (error) {
+    console.error("Staff update failed", error);
+    return Response.json({ error: "The staff profile could not be saved. Please try again." }, { status: 500 });
+  }
+}

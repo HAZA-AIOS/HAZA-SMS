@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { LMS_ACCEPTANCE_STATUS, RELEASE_CHANNEL, RELEASE_VERSION } from "../../../lib/release";
 
 export const dynamic = "force-dynamic";
 const PROBE_TIMEOUT_MS = 5000;
@@ -23,7 +24,9 @@ export async function GET() {
   const ready = database.ready && storage.ready;
   return Response.json({
     service: "mentor-school-sms",
-    release: "phase-15",
+    release: RELEASE_VERSION,
+    channel: RELEASE_CHANNEL,
+    lmsAcceptance: LMS_ACCEPTANCE_STATUS,
     status: ready ? "ready" : "degraded",
     checks: { application: true, database: database.ready, storage: storage.ready },
     latencyMs: { database: database.latencyMs, storage: storage.latencyMs },

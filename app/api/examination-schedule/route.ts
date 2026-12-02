@@ -1,3 +1,4 @@
+import {teachingOnly,teachingScopes,coversTeaching} from '../../../lib/teaching-scope';
 import { env } from "cloudflare:workers";
 import { authorize, requireCampusAccess } from "../../../lib/authorization";
 import {
@@ -65,12 +66,12 @@ export async function GET(request: Request) {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT id,name FROM classes WHERE organization_id=?1 AND status='active' AND (campus_id IS NULL OR campus_id=?2) ORDER BY sort_order,name",
+      "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' AND (cl.campus_id IS NULL OR cl.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,cl.name",
     )
       .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT id,name,class_id FROM sections WHERE organization_id=?1 AND campus_id=?2 AND status='active' ORDER BY name",
+      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.campus_id=?2 AND se.status='active' ORDER BY g.sort_order,cl.sort_order,se.name",
     )
       .bind(auth.organizationId, campusId)
       .all(),
@@ -85,12 +86,12 @@ export async function GET(request: Request) {
       .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT * FROM examination_types WHERE organization_id=?1 AND status='active' ORDER BY name",
+      "SELECT t.*,(SELECT count(*) FROM assessments a WHERE a.examination_type_id=t.id AND a.organization_id=t.organization_id) used_count FROM examination_types t WHERE organization_id=?1 ORDER BY name",
     )
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT g.*,y.name academic_year_name FROM grading_schemes g LEFT JOIN academic_years y ON y.id=g.academic_year_id WHERE g.organization_id=?1 AND g.status='active' ORDER BY g.is_default DESC,g.name",
+      "SELECT g.*,y.name academic_year_name,(SELECT count(*) FROM assessments a WHERE a.grading_scheme_id=g.id AND a.organization_id=g.organization_id) used_count FROM grading_schemes g LEFT JOIN academic_years y ON y.id=g.academic_year_id WHERE g.organization_id=?1 ORDER BY g.is_default DESC,g.name",
     )
       .bind(auth.organizationId)
       .all(),
@@ -100,11 +101,20 @@ export async function GET(request: Request) {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT a.*,et.name examination_type_name,et.assessment_mode,c.name class_name,se.name section_name,s.name subject_name,g.name grading_scheme_name,t.name term_name FROM assessments a JOIN examination_types et ON et.id=a.examination_type_id JOIN classes c ON c.id=a.class_id LEFT JOIN sections se ON se.id=a.section_id JOIN subjects s ON s.id=a.subject_id LEFT JOIN grading_schemes g ON g.id=a.grading_scheme_id LEFT JOIN academic_terms t ON t.id=a.term_id WHERE a.organization_id=?1 AND a.campus_id=?2 ORDER BY a.assessment_date DESC,a.title",
+      "SELECT a.*,(SELECT count(*) FROM assessment_marks m WHERE m.assessment_id=a.id AND m.organization_id=a.organization_id) marked_count,(SELECT count(*) FROM result_publications p WHERE p.assessment_id=a.id AND p.organization_id=a.organization_id) history_count,et.name examination_type_name,et.assessment_mode,c.name class_name,se.name section_name,s.name subject_name,g.name grading_scheme_name,t.name term_name FROM assessments a JOIN examination_types et ON et.id=a.examination_type_id JOIN classes c ON c.id=a.class_id LEFT JOIN sections se ON se.id=a.section_id JOIN subjects s ON s.id=a.subject_id LEFT JOIN grading_schemes g ON g.id=a.grading_scheme_id LEFT JOIN academic_terms t ON t.id=a.term_id WHERE a.organization_id=?1 AND a.campus_id=?2 ORDER BY a.assessment_date DESC,a.title",
     )
       .bind(auth.organizationId, campusId)
       .all(),
   ]);
+  if(teachingOnly(auth)){
+    const scopes=await teachingScopes(env.DB,auth);
+    assessments.results=assessments.results.filter(row=>coversTeaching(scopes,row));
+    entries.results=entries.results.filter(row=>row.invigilator_staff_id===auth.linkedStaffId||coversTeaching(scopes,row));
+    classes.results=classes.results.filter(row=>scopes.some(scope=>scope.class_id===row.id));
+    sections.results=sections.results.filter(row=>scopes.some(scope=>scope.class_id===row.class_id&&(!scope.section_id||scope.section_id===row.id)));
+    subjects.results=subjects.results.filter(row=>scopes.some(scope=>scope.subject_id===row.id));
+    staff.results=staff.results.filter(row=>row.id===auth.linkedStaffId);
+  }
   let markRoster: unknown[] = [];
   if (assessmentId) {
     const selected = assessments.results.find(
@@ -222,7 +232,7 @@ export async function POST(request: Request) {
       .first();
     if (teacherRole) {
       const assigned = await env.DB.prepare(
-        "SELECT a.id FROM teacher_subject_assignments a JOIN staff st ON st.id=a.staff_id WHERE a.organization_id=?1 AND a.campus_id=?2 AND a.academic_year_id=?3 AND a.class_id=?4 AND a.subject_id=?5 AND (a.section_id IS NULL OR a.section_id=?6) AND a.status='active' AND lower(st.email)=lower(?7) LIMIT 1",
+        "SELECT a.id FROM teacher_subject_assignments a JOIN staff st ON st.id=a.staff_id WHERE a.organization_id=?1 AND a.campus_id=?2 AND a.academic_year_id=?3 AND a.class_id=?4 AND a.subject_id=?5 AND (a.section_id IS NULL OR a.section_id=?6) AND a.status='active' AND (?7 IS NOT NULL AND st.id=?7 OR ?7 IS NULL AND lower(st.email)=lower(?8)) LIMIT 1",
       )
         .bind(
           auth.organizationId,
@@ -231,6 +241,7 @@ export async function POST(request: Request) {
           assessment.class_id,
           assessment.subject_id,
           assessment.section_id || "",
+          auth.linkedStaffId,
           auth.email,
         )
         .first();
@@ -253,9 +264,20 @@ export async function POST(request: Request) {
           : Number(v.obtainedMarks),
       remarks: clean(v.teacherRemarks, 500) || null,
     }));
-    const max = Number(assessment.maximum_marks);
+    const completed = normalized.filter((v) => v.absent || v.marks != null),
+      max = Number(assessment.maximum_marks);
+    if (!Number.isFinite(max) || max <= 0)
+      return Response.json(
+        { error: "Set valid maximum marks on this assessment before entering results." },
+        { status: 400 },
+      );
+    if (!completed.length)
+      return Response.json(
+        { error: "Enter marks for at least one student or mark a student absent." },
+        { status: 400 },
+      );
     if (
-      normalized.some(
+      completed.some(
         (v) =>
           !v.studentId ||
           !v.enrollmentId ||
@@ -272,14 +294,14 @@ export async function POST(request: Request) {
         },
         { status: 400 },
       );
-    const placeholders = normalized.map(() => "?").join(","),
+    const placeholders = completed.map(() => "?").join(","),
       bindings = [
         auth.organizationId,
         campusId,
         assessment.academic_year_id,
         assessment.class_id,
         assessment.section_id || "",
-        ...normalized.map((v) => v.enrollmentId),
+        ...completed.map((v) => v.enrollmentId),
       ];
     const owned = await env.DB.prepare(
       `SELECT id,student_id FROM enrollments WHERE organization_id=?1 AND campus_id=?2 AND academic_year_id=?3 AND class_id=?4 AND (?5='' OR section_id=?5) AND status='active' AND id IN (${placeholders})`,
@@ -288,8 +310,8 @@ export async function POST(request: Request) {
       .all<{ id: string; student_id: string }>();
     const valid = new Map(owned.results.map((v) => [v.id, v.student_id]));
     if (
-      valid.size !== normalized.length ||
-      normalized.some((v) => valid.get(v.enrollmentId) !== v.studentId)
+      valid.size !== completed.length ||
+      completed.some((v) => valid.get(v.enrollmentId) !== v.studentId)
     )
       return Response.json(
         {
@@ -307,7 +329,7 @@ export async function POST(request: Request) {
             .all<Record<string, unknown>>()
         ).results
       : [];
-    const statements = normalized.map((v) => {
+    const statements = completed.map((v) => {
       const percentage = v.absent
           ? null
           : Math.round((Number(v.marks) / max) * 10000) / 100,
@@ -347,8 +369,27 @@ export async function POST(request: Request) {
     });
     statements.push(
       env.DB.prepare(
-        "UPDATE assessments SET status='marks_entered',updated_at=unixepoch()*1000 WHERE id=?1 AND organization_id=?2 AND campus_id=?3",
-      ).bind(assessmentId, auth.organizationId, campusId),
+        `UPDATE assessments SET status=CASE WHEN
+          (SELECT count(*) FROM enrollments e JOIN students s ON s.id=e.student_id AND s.organization_id=e.organization_id
+            WHERE e.organization_id=?2 AND e.campus_id=?3 AND e.academic_year_id=?4 AND e.class_id=?5
+              AND (?6='' OR e.section_id=?6) AND e.status='active' AND s.enrollment_status='active')>0
+          AND (SELECT count(*) FROM assessment_marks m JOIN enrollments e ON e.id=m.enrollment_id
+            WHERE m.organization_id=?2 AND m.campus_id=?3 AND m.assessment_id=?1
+              AND e.academic_year_id=?4 AND e.class_id=?5 AND (?6='' OR e.section_id=?6)
+              AND (m.is_absent=1 OR m.obtained_marks IS NOT NULL))
+            >=(SELECT count(*) FROM enrollments e JOIN students s ON s.id=e.student_id AND s.organization_id=e.organization_id
+              WHERE e.organization_id=?2 AND e.campus_id=?3 AND e.academic_year_id=?4 AND e.class_id=?5
+                AND (?6='' OR e.section_id=?6) AND e.status='active' AND s.enrollment_status='active')
+          THEN 'marks_entered' ELSE 'draft' END,updated_at=unixepoch()*1000
+        WHERE id=?1 AND organization_id=?2 AND campus_id=?3`,
+      ).bind(
+        assessmentId,
+        auth.organizationId,
+        campusId,
+        assessment.academic_year_id,
+        assessment.class_id,
+        assessment.section_id || "",
+      ),
     );
     statements.push(
       env.DB.prepare(
@@ -359,11 +400,29 @@ export async function POST(request: Request) {
         campusId,
         auth.userId,
         assessmentId,
-        safeMetadata({ students: normalized.length }),
+        safeMetadata({ saved: completed.length, pending: records.length - completed.length }),
       ),
     );
-    await env.DB.batch(statements);
-    return Response.json({ ok: true, saved: normalized.length });
+    try {
+      await env.DB.batch(statements);
+    } catch (error) {
+      console.error("assessment.marks.save failed", error);
+      return Response.json(
+        { error: "Marks could not be saved. Refresh the roster and try again." },
+        { status: 500 },
+      );
+    }
+    const savedAssessment = await env.DB.prepare(
+      "SELECT status FROM assessments WHERE id=?1 AND organization_id=?2 AND campus_id=?3",
+    )
+      .bind(assessmentId, auth.organizationId, campusId)
+      .first<{ status: string }>();
+    return Response.json({
+      ok: true,
+      saved: completed.length,
+      pending: records.length - completed.length,
+      status: savedAssessment?.status || "draft",
+    });
   }
   if (action === "create_exam_type") {
     const name = clean(body?.name, 80),
@@ -510,6 +569,7 @@ export async function POST(request: Request) {
         { error: "The selected grading scheme is invalid." },
         { status: 400 },
       );
+    if(await env.DB.prepare("SELECT id FROM assessments WHERE organization_id=?1 AND grading_scheme_id=?2 LIMIT 1").bind(auth.organizationId,gradingSchemeId).first())return Response.json({error:'This grading scheme is already linked to assessments. Create a new scheme before adding grade bands.'},{status:409});
     const overlapBand = await env.DB.prepare(
       "SELECT id FROM grade_boundaries WHERE grading_scheme_id=?1 AND organization_id=?2 AND NOT (maximum_percentage<?3 OR minimum_percentage>?4)",
     )
@@ -523,7 +583,7 @@ export async function POST(request: Request) {
     const id = crypto.randomUUID();
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO grade_boundaries (id,organization_id,grading_scheme_id,label,minimum_percentage,maximum_percentage,grade_point,remarks,is_passing,sort_order) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+        "INSERT INTO grade_boundaries (id,organization_id,grading_scheme_id,grade_label,minimum_percentage,maximum_percentage,grade_point,remarks,is_passing,sort_order) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
       ).bind(
         id,
         auth.organizationId,
@@ -568,6 +628,7 @@ export async function POST(request: Request) {
       !subjectId ||
       !title ||
       !date.test(assessmentDate) ||
+      ![maximumMarks,passingMarks,weightage].every(Number.isFinite) ||
       maximumMarks <= 0 ||
       passingMarks < 0 ||
       passingMarks > maximumMarks ||
@@ -887,9 +948,9 @@ export async function POST(request: Request) {
           ? "examination.timetable.cancel"
           : "school.event.cancel";
     const result = await env.DB.prepare(
-      `UPDATE ${table} SET status='cancelled',updated_at=unixepoch()*1000 WHERE id=?1 AND organization_id=?2 AND campus_id=?3`,
+      `UPDATE ${table} SET status='cancelled',updated_at=unixepoch()*1000 WHERE id=?1 AND organization_id=?2 AND (campus_id=?3 OR (?4=1 AND campus_id IS NULL))`,
     )
-      .bind(id, auth.organizationId, campusId)
+      .bind(id, auth.organizationId, campusId, action === "cancel_event" && auth.organizationWide ? 1 : 0)
       .run();
     if (!result.meta.changes)
       return Response.json(

@@ -1,0 +1,52 @@
+{
+  "sprint": 24,
+  "status": "pending-school-acceptance",
+  "reviewDate": "2026-11-03",
+  "baselineSiteVersion": 265,
+  "migrationCount": 110,
+  "migrationRange": "0000-0109",
+  "scope": "LMS increments through Sprint 23; historical core certification remains scoped to its 2026-09-29 baseline.",
+  "pendingChecks": [
+    "School teacher, student and linked-parent accounts: complete and sign off a representative learning journey.",
+    "Physical-device and assistive-technology acceptance across supported devices.",
+    "Isolated restore of a production-equivalent D1 snapshot and all referenced R2 bytes; record recovery timings.",
+    "Representative concurrent-user load and school operational sign-off."
+  ],
+  "paused": [
+    "WhatsApp billing and live financial-message tests remain paused by the school."
+  ],
+  "schoolApproval": {
+    "approved": true,
+    "approvedBy": "Mussawar Hussain",
+    "approvedOn": "2026-11-03",
+    "scope": "Authorization to conduct Sprint 24 final acceptance; outstanding technical evidence remains explicitly tracked."
+  },
+  "verifiedEvidence": {
+    "sourceCommit": "4c5e510f6209530d14f1e797aeb40fd51fdbedeb",
+    "regressionTestsPassed": 437,
+    "typecheck": "passed",
+    "releaseInventory": "passed",
+    "migrationCount": 88,
+    "roleAudits": "Teacher, student and parent corrections deployed through v265. Parent practical sign-off received.",
+    "liveAccess": "Parent session; administrator recovery export requires administrator access.",
+    "localRecoveryAndLoad": "release/sprint24-local-evidence.json; isolated fictional rehearsal passed, not production recovery/load."
+  },
+  "parentPracticalSignoff": {
+    "tester": "Mussawar Hussain",
+    "date": "2026-11-03",
+    "result": "Parent dashboard tested by school and confirmed working in good condition."
+  },
+  "devicePracticalSignoff": {
+    "tester": "Mussawar Hussain",
+    "date": "2026-11-03",
+    "result": "Phone and tablet navigation and full-width forms confirmed working. Camera activation defect reported; camera retest required after fix. Assistive-technology test not reported."
+  },
+  "productionBackupEvidence": {
+    "id": "39172c26-86c1-41da-ac3c-0c5f82d939c3",
+    "date": "2026-11-03",
+    "status": "completed",
+    "sizeBytes": 2669867,
+    "integrityStatus": "verified",
+    "scope": "Organization database records; file bytes excluded; not a full recovery drill."
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "product": "HAZA-SMS",
+  "school": "دی منٹور سکول",
+  "version": "1.0.0",
+  "channel": "general-availability",
+  "certificationStatus": "certified-for-production",
+  "certificationDate": "2026-09-29",
+  "scope": {
+    "phases": "0-20",
+    "completionSprint": "Account Management",
+    "databaseMigrations": "0000-0046"
+  },
+  "automatedGates": [
+    "release-manifest",
+    "strict-typecheck",
+    "eslint",
+    "production-build",
+    "regression-suite",
+    "migration-continuity",
+    "tenant-isolation",
+    "role-authorization",
+    "backup-coverage"
+  ],
+  "operationalControls": [
+    "service-health",
+    "incident-management",
+    "capacity-monitoring",
+    "performance-monitoring",
+    "recovery-drills",
+    "service-level-objectives",
+    "compliance-evidence",
+    "executive-risk-reporting"
+  ],
+  "deferredActivations": [
+    {
+      "item": "OpenAI-powered public assistant responses and transcription",
+      "reason": "The server-side OpenAI API credential remains intentionally unconfigured.",
+      "currentBehavior": "The public assistant continues to use verified school-grounded fallback answers."
+    }
+  ]
+}

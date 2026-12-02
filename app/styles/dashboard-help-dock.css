@@ -1,0 +1,7 @@
+/* Compact dashboard-only help launcher; public landing assistant is unchanged. */
+.tms-dashboard .dashboard-help-dock{top:50%;bottom:auto;right:8px;transform:translateY(-50%)}
+.tms-dashboard .dashboard-help-dock.is-open{top:auto;bottom:16px;transform:none}
+.tms-dashboard .dashboard-help-launcher{display:grid;place-items:center;width:52px;height:52px;padding:9px;border:1px solid var(--dash-border,#655187);border-radius:50%;background:var(--dash-surface,#15152a);color:var(--dash-text,#fff);box-shadow:0 3px 12px #0003}
+.tms-dashboard .dashboard-help-launcher img{width:29px;height:32px;object-fit:contain}
+.tms-dashboard .dashboard-help-launcher:focus-visible{outline:2px solid var(--dash-accent,#a78bfa);outline-offset:3px}
+@media(max-width:600px){.tms-dashboard .dashboard-help-dock{right:5px}.tms-dashboard .dashboard-help-launcher{width:48px;height:48px;padding:8px}}

@@ -1,0 +1,37 @@
+/* Learning uses the existing backdrop and theme. Only the form body scrolls. */
+.tms-dashboard :is(.learning-shell,.student-learning,.parent-workspace) .curriculum-modal{overflow:hidden!important;zoom:1.1764705882352942}
+.tms-dashboard :is(.learning-shell,.student-learning,.parent-workspace) .curriculum-modal>.learning-card{width:70vw!important;max-width:calc(100vw - 32px)!important;max-height:88dvh!important;display:flex!important;flex-direction:column!important;overflow:hidden!important;min-height:0;box-sizing:border-box}
+.tms-dashboard .lms-dialog-body{overflow:auto;min-height:0;flex:1 1 auto;overscroll-behavior:contain;padding:16px;display:grid;gap:12px}
+.tms-dashboard .curriculum-modal>.learning-card>header,.tms-dashboard .curriculum-modal>.learning-card>footer{flex:0 0 auto;position:relative!important;z-index:2}
+.tms-dashboard .curriculum-modal>.learning-card>header{margin:0!important;padding:18px 20px!important}
+.tms-dashboard .curriculum-modal>.learning-card>footer{padding:12px 16px!important;margin:0!important}
+.tms-dashboard .question-dialog{width:70vw!important;max-width:calc(100vw - 32px)!important;max-height:88dvh!important;overflow:hidden!important;zoom:1.1764705882352942}
+.tms-dashboard .question-dialog[open]{display:flex;flex-direction:column}
+.tms-dashboard .question-dialog>header{flex:0 0 auto;position:relative!important;z-index:2}
+.tms-dashboard .syllabus-modal{width:70vw!important;max-width:calc(100vw - 32px)!important;max-height:88dvh!important;zoom:1.1764705882352942}
+.tms-dashboard .syllabus-modal>header{flex:0 0 auto;position:relative!important}
+.tms-dashboard .syllabus-modal>form{min-height:0;overflow:auto;flex:1 1 auto}
+/* Existing dialogs outside Learning retain their markup and keep their heading visible. */
+.tms-dashboard :is([role=dialog],dialog)>header,.tms-dashboard [role=dialog]>form>header,.tms-dashboard [role=dialog]>section>header{position:sticky;top:0;z-index:5}
+@media(max-width:760px){.tms-dashboard :is(.learning-shell,.student-learning,.parent-workspace) .curriculum-modal>.learning-card,.tms-dashboard .question-dialog,.tms-dashboard .syllabus-modal{width:calc(100vw - 24px)!important;max-width:calc(100vw - 24px)!important;max-height:92dvh!important}}
+.tms-dashboard .lms-dialog-body>label{display:grid;gap:6px;min-width:0}.tms-dashboard .lms-dialog-body>label>input,.tms-dashboard .lms-dialog-body>label>select,.tms-dashboard .lms-dialog-body>label>textarea{width:100%;box-sizing:border-box}
+
+/* Native top-layer dialogs need explicit margins after the CSS reset. */
+.tms-dashboard :is(dialog.question-dialog,dialog.resource-reader){position:fixed!important;inset:0!important;margin:auto!important;transform:none!important;align-self:center;box-sizing:border-box}
+.tms-dashboard :is(.learning-shell,.student-learning,.parent-workspace) :is(.curriculum-modal,.syllabus-modal-backdrop){position:fixed!important;inset:0!important;display:grid!important;place-items:center!important;margin:0!important}
+.tms-dashboard :is(.curriculum-modal>.learning-card,.syllabus-modal){margin:0!important;align-self:center;justify-self:center}
+.tms-dashboard dialog.resource-reader{max-height:88dvh;overflow:hidden}
+.tms-dashboard dialog.resource-reader[open]{display:flex;flex-direction:column}
+.tms-dashboard dialog.resource-reader>header{flex:0 0 auto;position:relative}
+.tms-dashboard dialog.resource-reader>.resource-reader-content{min-height:0;overflow:auto;overscroll-behavior:contain}
+/* Quiet contrast makes the question area distinct from the surrounding workspace. */
+.tms-dashboard .question-preview-dialog{background:#201d2c!important;color:#f1edf6;border-color:#756382;box-shadow:0 24px 80px #0007}
+.tms-dashboard .question-preview-dialog>header{background:#352b40!important;border-bottom-color:#756382}
+.tms-dashboard .question-preview-dialog .question-response{background:#292536!important;border-color:#796b8a;align-content:start;gap:8px}
+.tms-dashboard .question-preview-dialog .question-choice{min-height:44px;padding:8px 10px!important;margin:0!important;gap:12px!important;border-radius:8px;font-style:normal;line-height:1.5;color:inherit}
+.tms-dashboard .question-preview-dialog .question-choice:hover{background:#ffffff09}
+.tms-dashboard .question-preview-dialog .question-response legend{color:inherit;font-weight:600}
+.tms-dashboard[data-dashboard-theme="original-mint"] .question-preview-dialog{background:#edf5f1!important;color:#193c34;border-color:#92b2a5}
+.tms-dashboard[data-dashboard-theme="original-mint"] .question-preview-dialog>header{background:#dcebe4!important;border-bottom-color:#92b2a5}
+.tms-dashboard[data-dashboard-theme="original-mint"] .question-preview-dialog .question-response{background:#f7fbf8!important;border-color:#92b2a5}
+.tms-dashboard[data-dashboard-theme="original-mint"] .question-preview-dialog .question-choice:hover{background:#dcebe4}

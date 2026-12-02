@@ -1,3 +1,4 @@
+import {teachingOnly,teachingPredicate} from '../../../lib/teaching-scope';
 import type { D1PreparedStatement } from "@cloudflare/workers-types";
 import { env } from "cloudflare:workers";
 import { authorize, requireCampusAccess } from "../../../lib/authorization";
@@ -21,7 +22,8 @@ export async function GET(request: Request) {
   const sectionId = clean(url.searchParams.get("sectionId"));
   const subjectId = clean(url.searchParams.get("subjectId"));
   const exportCsv = url.searchParams.get("format") === "csv";
-  const filters = [academicYearId, termId, classId, sectionId, subjectId];
+  const personal=teachingOnly(auth);
+  const filters = [academicYearId, termId, classId, sectionId, subjectId,...(personal?[auth.linkedStaffId||"__unlinked_staff__"]:[])];
   const where = `
     a.organization_id=?1 AND a.campus_id=?2
     AND a.status IN ('marks_entered','submitted','approved','published')
@@ -29,15 +31,15 @@ export async function GET(request: Request) {
     AND (?4='' OR a.term_id=?4)
     AND (?5='' OR a.class_id=?5)
     AND (?6='' OR a.section_id=?6)
-    AND (?7='' OR a.subject_id=?7)`;
+    AND (?7='' OR a.subject_id=?7) ${personal?' AND '+teachingPredicate('a','?8'):''}`;
   const bind = (statement: D1PreparedStatement) => statement.bind(auth.organizationId, campusId, ...filters);
 
   const [options, summary, subjects, classes, grades, students] = await Promise.all([
     env.DB.batch([
       env.DB.prepare("SELECT id,name,is_current FROM academic_years WHERE organization_id=?1 ORDER BY starts_on DESC").bind(auth.organizationId),
       env.DB.prepare("SELECT id,name,academic_year_id FROM academic_terms WHERE organization_id=?1 ORDER BY starts_on DESC").bind(auth.organizationId),
-      env.DB.prepare("SELECT id,name,academic_year_id FROM classes WHERE organization_id=?1 AND campus_id=?2 ORDER BY name").bind(auth.organizationId, campusId),
-      env.DB.prepare("SELECT id,name,class_id FROM sections WHERE organization_id=?1 AND campus_id=?2 ORDER BY name").bind(auth.organizationId, campusId),
+      env.DB.prepare("SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.academic_year_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.campus_id=?2 ORDER BY g.sort_order,cl.sort_order,cl.name").bind(auth.organizationId, campusId),
+      env.DB.prepare("SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.campus_id=?2 ORDER BY g.sort_order,cl.sort_order,se.name").bind(auth.organizationId, campusId),
       env.DB.prepare("SELECT id,name,code FROM subjects WHERE organization_id=?1 ORDER BY name").bind(auth.organizationId),
     ]),
     bind(env.DB.prepare(`

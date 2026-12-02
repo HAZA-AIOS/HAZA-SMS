@@ -1,0 +1,9 @@
+@media screen {
+.tms-dashboard[data-dashboard-theme="original-mint"]{
+color-scheme:light;--dash-bg:#edf8f4;--dash-canvas:#edf8f4;--dash-surface:#f6fbf9;--dash-surface-alt:#eaf6f0;--dash-surface-raised:#e4f4ee;--dash-surface-soft:#eaf6f0;
+--dash-sidebar:#063b35;--dash-sidebar-raised:#075048;--dash-sidebar-muted:#c6e5d9;--dash-sidebar-border:#31675f;--dash-primary:#075048;--dash-active:#087f75;--dash-accent:#0b9589;--dash-accent-2:#087f75;
+--dash-text:#193c34;--dash-muted:#526e65;--dash-supporting:#5c756b;--dash-inverse:#fff;--dash-border:#cfe7dd;--dash-border-strong:#b4d7c8;
+--dash-success:#126a46;--dash-success-bg:#ddf4e7;--dash-danger:#a92c40;--dash-danger-bg:#fbe8eb;--dash-warning:#82530f;--dash-warning-bg:#fcf0d9;--dash-info:#21669e;--dash-info-bg:#e2effb;--dash-purple:#75409f;--dash-purple-bg:#f1e8fa;
+--dash-button-primary:#075048;--dash-button-primary-hover:#063b35;--dash-button-secondary:#e4f4ee;--dash-button-secondary-hover:#d7eee3;--dash-button-border:#b4d7c8;--dash-button-success:#126a46;--dash-button-success-hover:#0d5638;--dash-button-danger:#a92c40;--dash-button-danger-hover:#8c2234;
+background:var(--dash-canvas);color:var(--dash-text);
+}}

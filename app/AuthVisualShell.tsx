@@ -13,7 +13,7 @@ type AuthVisualShellProps = {
 export default function AuthVisualShell({ children, title, subtitle, description, points = [], wide = false }: AuthVisualShellProps) {
   return (
     <main className="relative min-h-screen overflow-x-hidden bg-[#10051f] text-white">
-      <Image src="/tms-landing-hero.jpg" alt="Students learning at The Mentor School" fill priority sizes="100vw" className="fixed object-cover object-center" />
+      <Image unoptimized src="/tms-landing-hero.jpg" alt="Students learning at The Mentor School" fill priority sizes="100vw" className="fixed object-cover object-center" />
       <div className="fixed inset-0 bg-[linear-gradient(105deg,rgba(26,4,61,.96)_0%,rgba(77,16,139,.83)_45%,rgba(122,28,163,.72)_100%)]" />
       <div className="fixed -left-16 -top-20 h-52 w-52 rounded-full border-[18px] border-fuchsia-300/20" aria-hidden="true" />
       <div className="fixed -bottom-24 left-[18%] h-52 w-52 rounded-full border-[18px] border-violet-300/20" aria-hidden="true" />
@@ -23,7 +23,7 @@ export default function AuthVisualShell({ children, title, subtitle, description
         <div className="flex max-w-xl flex-col justify-center text-center lg:sticky lg:top-0 lg:min-h-screen lg:text-left">
           <div className="mb-10 flex items-center justify-center gap-4 lg:justify-start">
             <span className="grid h-20 w-20 place-items-center rounded-3xl border border-white/20 bg-white/95 p-2 shadow-2xl shadow-fuchsia-950/40">
-              <Image src="/tms-original-logo-transparent.png" alt="The Mentor School original logo" width={64} height={64} className="h-full w-full object-contain" />
+              <Image unoptimized src="/tms-original-logo-transparent.png" alt="The Mentor School original logo" width={64} height={64} className="h-full w-full object-contain" />
             </span>
             <span>
               <strong className="block text-xl font-black tracking-wide sm:text-2xl">دی منٹور سکول</strong>

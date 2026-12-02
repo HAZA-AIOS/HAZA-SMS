@@ -1,0 +1,2 @@
+# Certificate component registration
+Register CertificateAchievementCard in app/ui/CertificateAchievementCard.tsx before composing it into BadgeAchievementsPanel. It presents eligibility, reference, date, validity and accessible issue/revoke controls. Printable certificate uses the original TMS logo and دی منٹور سکول for the Mentor school issuer, A4 portrait, no invented signature or seal, and an authenticated verification link. Other tenants use their saved school name without the TMS logo.

@@ -1,0 +1,148 @@
+/* Daily register only: share one column layout across campuses and themes. */
+.staff-daily-register {
+  container: staff-daily-register / inline-size;
+  min-width: 0;
+}
+
+.staff-daily-register .search-first-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 8px;
+}
+.staff-daily-register .search-first-controls > label {
+  min-width: 0;
+}
+.staff-daily-register .search-first-controls :is(input[type="search"], button) {
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
+}
+.staff-daily-register .search-first-controls input[type="search"] {
+  min-width: 0;
+}
+.staff-daily-register .search-first-controls button {
+  padding-block: 0;
+}
+
+.staff-daily-register .attendance-table > .attendance-row {
+  grid-template-columns: minmax(160px, 1.35fr) repeat(4, minmax(0, 1fr));
+  align-items: center;
+  min-width: 0;
+}
+.staff-daily-register .attendance-row > .attendance-person {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.staff-daily-register .attendance-person > i {
+  flex-shrink: 0;
+}
+.staff-daily-register .attendance-person > b {
+  font-size: 0.875rem;
+}
+.staff-daily-register .staff-attendance-field {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+}
+.staff-daily-register .staff-attendance-field > span {
+  display: none;
+}
+.staff-daily-register .staff-attendance-field > :is(input, select) {
+  box-sizing: border-box;
+  height: 40px;
+  min-width: 0;
+  min-height: 40px;
+  padding-block: 0;
+  font-size: 0.875rem;
+}
+
+@container staff-daily-register (width < 720px) {
+  .staff-daily-register .attendance-table > .attendance-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .staff-daily-register .attendance-table > .attendance-row.head {
+    display: none;
+  }
+  .staff-daily-register .attendance-person,
+  .staff-daily-register .staff-attendance-field:nth-child(2),
+  .staff-daily-register .staff-attendance-field:last-child {
+    grid-column: 1 / -1;
+  }
+  .staff-daily-register .staff-attendance-field > span {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 0.75rem;
+  }
+  .staff-daily-register .staff-attendance-field > span::before {
+    content: attr(data-field-label);
+  }
+}
+
+@container staff-daily-register (width < 340px) {
+  .staff-daily-register .search-first-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+  .staff-daily-register .search-first-controls > label {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Only Staff Attendance view switches, not pagination or other dashboard tabs. */
+.attendance-page .attendance-workspace > header {
+  flex-wrap: wrap;
+}
+.attendance-page .attendance-workspace > header > .staff-attendance-tabs {
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.attendance-page .attendance-workspace > header > .staff-attendance-tabs > button[data-attendance-tab] {
+  min-height: 40px;
+  padding: 8px 14px !important;
+  border: 1px solid var(--attendance-tab-color) !important;
+  border-radius: 9px;
+  background: var(--attendance-tab-tint) !important;
+  color: var(--attendance-tab-color) !important;
+  font-size: 0.875rem !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+  text-shadow: none;
+  box-shadow: none !important;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.staff-attendance-tabs > button[data-attendance-tab="daily"] {
+  --attendance-tab-color: #4338a8;
+  --attendance-tab-tint: #eeebff;
+}
+.staff-attendance-tabs > button[data-attendance-tab="leave"] {
+  --attendance-tab-color: #146344;
+  --attendance-tab-tint: #e1f6e9;
+}
+.staff-attendance-tabs > button[data-attendance-tab="monthly"] {
+  --attendance-tab-color: #854800;
+  --attendance-tab-tint: #fff0d3;
+}
+.staff-attendance-tabs > button[data-attendance-tab="corrections"] {
+  --attendance-tab-color: #9a284e;
+  --attendance-tab-tint: #fce7ef;
+}
+.attendance-page .attendance-workspace > header > .staff-attendance-tabs > button[aria-current="true"] {
+  background: var(--attendance-tab-color) !important;
+  color: #fff !important;
+  box-shadow: inset 0 -3px 0 rgb(255 255 255 / 50%) !important;
+}
+.attendance-page .attendance-workspace > header > .staff-attendance-tabs > button:hover {
+  filter: none;
+  transform: none;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+.attendance-page .attendance-workspace > header > .staff-attendance-tabs > button:focus-visible {
+  outline: 2px solid var(--dash-text, #302042);
+  outline-offset: 2px;
+}

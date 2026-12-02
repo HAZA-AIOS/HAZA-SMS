@@ -1,4 +1,5 @@
 "use client";
+import SearchFirstList from "./SearchFirstList";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { cn, moduleSurface } from "./ui/TailwindPrimitives";
 
@@ -16,6 +17,7 @@ type Data = {
   workload: Row[];
   substitutions: Row[];
   conflicts: Row[];
+  selfService?: boolean;
   canManage: boolean;
 };
 const days = [
@@ -61,6 +63,7 @@ export default function TimetablePanel() {
       const j = (await r.json()) as Data & { error?: string };
       if (r.ok) {
         setData(j);
+        if(j.selfService)setTab(current=>["schedules","periods","grid","conflicts"].includes(current)?"teachers":current);
         setScheduleId((v) => v || j.schedules[0]?.id || "");
         setTeacherId((v) => v || j.teachers[0]?.id || "");
       } else setMessage(j.error || "Unable to load timetable.");
@@ -107,16 +110,12 @@ export default function TimetablePanel() {
       </div>
     );
   return (
-    <div className={cn("foundation-page timetable-page",moduleSurface)}>
+    <div className={cn("foundation-page timetable-page dashboard-module-page",moduleSurface)}>
       <div className="phase-heading">
         <div>
-          <span className="eyebrow">
-            PHASE 6B · TEACHER TIMETABLES & SUBSTITUTIONS
-          </span>
-          <h1>School and teacher timetables</h1>
+          <h1>{data.selfService?"My teaching timetable":"School and teacher timetables"}</h1>
           <p>
-            Configure seasonal hours, class and teacher schedules, conflict
-            checks and temporary substitutions for the selected campus.
+            {data.selfService?"Your scheduled lessons, workload and cover duties.":"Configure seasonal hours, class and teacher schedules, conflict checks and temporary substitutions for the selected campus."}
           </p>
         </div>
         <span className="phase-badge complete">
@@ -157,13 +156,13 @@ export default function TimetablePanel() {
             ["teachers", "Teacher timetables"],
             ["conflicts", "Conflicts"],
             ["substitutions", "Substitutions"],
-          ].map(([id, label]) => (
+          ].filter(([id])=>!data.selfService||["teachers","substitutions"].includes(id)).map(([id, label]) => (
             <button
               className={tab === id ? "active" : ""}
               onClick={() => setTab(id)}
               key={id}
             >
-              {label}
+              {data.selfService?(id==="teachers"?"My timetable":"My cover duties"):label}
             </button>
           ))}
         </nav>
@@ -308,7 +307,7 @@ export default function TimetablePanel() {
                 </form>
               )}
             </aside>
-            <div className="period-list">
+            <SearchFirstList label="records"><div className="period-list">
               {periods.length ? (
                 periods.map((p) => (
                   <article className={p.is_break ? "break" : ""} key={p.id}>
@@ -332,7 +331,7 @@ export default function TimetablePanel() {
                   </p>
                 </div>
               )}
-            </div>
+            </div></SearchFirstList>
           </div>
         )}
         {tab === "grid" && (
@@ -618,7 +617,7 @@ export default function TimetablePanel() {
               </b>
             </header>
             {data.conflicts.length ? (
-              <div className="conflict-list">
+              <SearchFirstList label="records"><div className="conflict-list">
                 {data.conflicts.map((conflict, index) => (
                   <article key={`${conflict.type}-${index}`}>
                     <span>{conflict.type === "teacher" ? "👩‍🏫" : "🚪"}</span>
@@ -636,7 +635,7 @@ export default function TimetablePanel() {
                     <b>Needs review</b>
                   </article>
                 ))}
-              </div>
+              </div></SearchFirstList>
             ) : (
               <div className="timetable-empty">
                 <span>✅</span>
@@ -711,7 +710,7 @@ export default function TimetablePanel() {
                 <button>Schedule substitution</button>
               </form>
             )}
-            <div className="substitution-list">
+            <SearchFirstList label="records"><div className="substitution-list">
               {data.substitutions.length ? (
                 data.substitutions.map((item) => (
                   <article key={item.id}>
@@ -745,7 +744,7 @@ export default function TimetablePanel() {
                   </p>
                 </div>
               )}
-            </div>
+            </div></SearchFirstList>
           </div>
         )}
       </section>

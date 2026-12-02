@@ -1,5 +1,11 @@
 "use client";
+import SearchFirstList from "./SearchFirstList";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ReliabilityAnalyticsPanel from "./ReliabilityAnalyticsPanel";
+import ResilienceDrillsPanel from "./ResilienceDrillsPanel";
+import SloGovernancePanel from "./SloGovernancePanel";
+import ComplianceRiskPanel from "./ComplianceRiskPanel";
+import { LMS_ACCEPTANCE_LABEL, RELEASE_LABEL } from "../lib/release";
 
 type CheckRun={id:string;status:"ready"|"degraded";application_status:string;database_status:string;storage_status:string;database_latency_ms:number|null;storage_latency_ms:number|null;trigger_type:"manual"|"scheduled";triggered_by_name:string;created_at:number};
 type Incident={id:string;source:string;severity:"critical"|"high"|"medium"|"low";status:"open"|"acknowledged"|"resolved";title:string;description:string|null;resolution_note:string|null;created_by_name:string;acknowledged_by_name:string|null;resolved_by_name:string|null;created_at:number;updated_at:number};
@@ -27,7 +33,7 @@ export default function ProductionReadinessPanel(){
   if(!data)return <section className="monitoring-shell"><p className="monitoring-alert error" role="alert">{error||"Loading production monitoring…"}</p></section>;
   const latest=data.checks[0],ready=latest?.status==="ready",backupFresh=Boolean(data.summary.lastBackupAt&&Date.now()-data.summary.lastBackupAt<86400000),capacityWarning=(data.capacity.databasePercent??0)>=data.capacity.capacity_warning_percent||data.capacity.storagePercent>=data.capacity.capacity_warning_percent,maxTrend=Math.max(1,...data.performance.trend.map(item=>item.averageMs));
   return <section className="monitoring-shell">
-    <header className="monitoring-hero"><div><span>PHASE 15 COMPLETION · PHASE 16 AUTOMATION</span><h1>Operations Command Centre</h1><p>Service health, recovery integrity, capacity budgets and application performance.</p></div><b className={ready&&!capacityWarning?"ready":"review"}>{latest?(ready&&!capacityWarning?"All systems operational":"Operational attention required"):"Run the first check"}</b></header>
+    <header className="monitoring-hero"><div><span>CORE BASELINE · {RELEASE_LABEL} · {LMS_ACCEPTANCE_LABEL}</span><h1>Operations Command Centre</h1><p>Service health, measurable commitments, automated assurance evidence and accountable executive risk treatment.</p></div><b className={ready&&!capacityWarning?"ready":"review"}>{latest?(ready&&!capacityWarning?"All systems operational":"Operational attention required"):"Run the first check"}</b></header>
     <div className="monitoring-metrics">
       <article><i>◉</i><strong>{latest?.status??"Not checked"}</strong><span>Platform health</span></article>
       <article><i>⚡</i><strong>{data.performance.p95Ms} ms</strong><span>API p95 · 24 hours</span></article>
@@ -35,6 +41,11 @@ export default function ProductionReadinessPanel(){
       <article><i>↻</i><strong className={backupFresh&&data.backupIntegrity.status==="verified"?"good":"warn"}>{data.backupIntegrity.status==="verified"?"Verified":"Attention"}</strong><span>Recovery integrity</span></article>
     </div>
     {(error||notice)&&<p className={`monitoring-alert ${error?"error":"success"}`} role={error?"alert":"status"}>{error||notice}</p>}
+
+    <ReliabilityAnalyticsPanel />
+    <SloGovernancePanel />
+    <ComplianceRiskPanel />
+    <ResilienceDrillsPanel />
 
     <div className="monitoring-grid capacity-grid">
       <article className="monitoring-card capacity-card"><header><div><h2>Capacity monitoring</h2><p>School-scoped logical D1 data and tracked R2 objects against internal operating budgets.</p></div><span className={`capacity-state ${capacityWarning?"warn":"good"}`}>{capacityWarning?"Warning":"Within budget"}</span></header><div className="capacity-usage">
@@ -62,7 +73,7 @@ export default function ProductionReadinessPanel(){
     </div>
 
     <div className="monitoring-grid incidents-grid">
-      <article className="monitoring-card"><header><div><h2>Incident register</h2><p>Open and acknowledged issues remain first until resolved.</p></div><b className="count-badge">{active.length} active</b></header><div className="incident-list">{data.incidents.length?data.incidents.map(item=><article key={item.id} className={`incident-row ${item.status}`}><div><span className={`severity ${item.severity}`}>{item.severity}</span><small>{item.source}</small></div><section><b>{item.title}</b><p>{item.description||"No additional detail."}</p><small>Opened by {item.created_by_name} · {relative(item.created_at)}{item.resolution_note?` · Resolution: ${item.resolution_note}`:""}</small></section><aside><em>{item.status}</em>{data.canManage&&item.status==="open"&&<button disabled={busy} onClick={()=>act({action:"acknowledge_incident",id:item.id},"Incident acknowledged.")}>Acknowledge</button>}{data.canManage&&item.status!=="resolved"&&<button disabled={busy} onClick={()=>{const note=window.prompt("Resolution note");if(note)void act({action:"resolve_incident",id:item.id,note},"Incident resolved.")}}>Resolve</button>}</aside></article>):<div className="monitoring-empty"><span>✓</span><h3>No incidents recorded</h3><p>Service and capacity warnings create incidents automatically.</p></div>}</div></article>
+      <article className="monitoring-card"><header><div><h2>Incident register</h2><p>Open and acknowledged issues remain first until resolved.</p></div><b className="count-badge">{active.length} active</b></header><SearchFirstList label="records"><div className="incident-list">{data.incidents.length?data.incidents.map(item=><article key={item.id} className={`incident-row ${item.status}`}><div><span className={`severity ${item.severity}`}>{item.severity}</span><small>{item.source}</small></div><section><b>{item.title}</b><p>{item.description||"No additional detail."}</p><small>Opened by {item.created_by_name} · {relative(item.created_at)}{item.resolution_note?` · Resolution: ${item.resolution_note}`:""}</small></section><aside><em>{item.status}</em>{data.canManage&&item.status==="open"&&<button disabled={busy} onClick={()=>act({action:"acknowledge_incident",id:item.id},"Incident acknowledged.")}>Acknowledge</button>}{data.canManage&&item.status!=="resolved"&&<button disabled={busy} onClick={()=>{const note=window.prompt("Resolution note");if(note)void act({action:"resolve_incident",id:item.id,note},"Incident resolved.")}}>Resolve</button>}</aside></article>):<div className="monitoring-empty"><span>✓</span><h3>No incidents recorded</h3><p>Service and capacity warnings create incidents automatically.</p></div>}</div></SearchFirstList></article>
       {data.canManage&&<form className="monitoring-card incident-form" onSubmit={createIncident}><h2>Record an incident</h2><p>Log operational issues that need ownership and follow-up.</p><label>Incident title<input name="title" required maxLength={180}/></label><div><label>Source<select name="source"><option value="manual">Manual report</option><option value="deployment">Deployment</option><option value="database">Database</option><option value="storage">File storage</option><option value="capacity">Capacity</option><option value="performance">Performance</option><option value="security">Security</option><option value="backup">Backup</option></select></label><label>Severity<select name="severity" defaultValue="medium"><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label></div><label>Description<textarea name="description" rows={5} maxLength={2000}/></label><button disabled={busy}>{busy?"Saving…":"Record incident"}</button></form>}
     </div>
 

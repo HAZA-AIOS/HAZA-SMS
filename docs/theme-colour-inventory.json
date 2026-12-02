@@ -1,0 +1,10 @@
+[
+  {
+    "source": "app/globals.css",
+    "adaptedRules": 2917
+  },
+  {
+    "source": "app/attendance-reports.css",
+    "adaptedRules": 33
+  }
+]

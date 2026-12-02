@@ -1,4 +1,6 @@
 "use client";
+import SearchFirstList from "./SearchFirstList";
+import "./styles/staff-attendance-register.css";
 import { FormEvent, useMemo, useState } from "react";
 import { cn, moduleSurface } from "./ui/TailwindPrimitives";
 type Row = {
@@ -33,6 +35,7 @@ export type StaffAttendanceData = {
   monthly: Array<Record<string, unknown>>;
   corrections: Array<Record<string, unknown>>;
   campuses: { id: string; name: string }[];
+  selfService?: boolean;
   canManage: boolean;
   canCorrect: boolean;
 };
@@ -46,12 +49,13 @@ type LeaveData = {
   canManageTypes: boolean;
 };
 const s = (v: unknown) => String(v ?? "");
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Karachi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 export default function StaffAttendancePanel({
   data: initial,
 }: {
   data: StaffAttendanceData;
 }) {
+  const [exceptionReason,setExceptionReason]=useState("");
   const [data, setData] = useState(initial),
     [tab, setTab] = useState<"daily" | "leave" | "monthly" | "corrections">(
       "daily",
@@ -62,9 +66,9 @@ export default function StaffAttendancePanel({
     [rows, setRows] = useState(() =>
       initial.roster.map((v) => ({
         ...v,
-        status: v.status || "present",
-        check_in: v.check_in || "09:00",
-        check_out: v.check_out || "13:00",
+        status: v.status || (initial.selfService?"":"present"),
+        check_in: v.check_in || (initial.selfService?"":"09:00"),
+        check_out: v.check_out || (initial.selfService?"":"13:00"),
         notes: v.notes || "",
       })),
     ),
@@ -76,22 +80,34 @@ export default function StaffAttendancePanel({
       r = await fetch(`/api/staff-attendance?${q}`, { cache: "no-store" }),
       b = await r.json();
     if (r.ok) {
+      setMessage("");
       setData(b);
       setRows(
         b.roster.map((v: Row) => ({
           ...v,
-          status: v.status || "present",
-          check_in: v.check_in || "09:00",
-          check_out: v.check_out || "13:00",
+          status: v.status || (b.selfService?"":"present"),
+          check_in: v.check_in || (b.selfService?"":"09:00"),
+          check_out: v.check_out || (b.selfService?"":"13:00"),
           notes: v.notes || "",
         })),
       );
-    }
+    } else setMessage(b.error || "Unable to load attendance. Please try again.");
   }
   async function loadLeave() {
     const r = await fetch("/api/staff-leave", { cache: "no-store" }),
       b = await r.json();
     if (r.ok) setLeave(b);
+  }
+  async function recordOwn(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form=e.currentTarget;
+    setBusy(true);setMessage("");
+    try {
+      const payload=Object.fromEntries(new FormData(form).entries());
+      const r=await fetch("/api/staff-attendance",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...payload,action:"self_record",date:today()})});
+      const b=await r.json();
+      if(r.ok){await load(today());setDate(today());setMessage(b.message || "Attendance saved.");}else setMessage(b.error || "Unable to save attendance.");
+    }catch{setMessage("Unable to save attendance. Please try again.");}finally{setBusy(false);}
   }
   async function save() {
     setBusy(true);
@@ -100,6 +116,7 @@ export default function StaffAttendancePanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           date,
+          exceptionReason,
           entries: rows.map((v) => ({
             staffId: v.staff_id,
             status: v.status,
@@ -116,8 +133,9 @@ export default function StaffAttendancePanel({
   }
   async function submit(e: FormEvent<HTMLFormElement>, endpoint: string) {
     e.preventDefault();
+    const form = e.currentTarget;
     setBusy(true);
-    const payload = Object.fromEntries(new FormData(e.currentTarget).entries()),
+    const payload = Object.fromEntries(new FormData(form).entries()),
       r = await fetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -127,7 +145,7 @@ export default function StaffAttendancePanel({
     setBusy(false);
     setMessage(b.error ?? "Saved successfully.");
     if (r.ok) {
-      e.currentTarget.reset();
+      form.reset();
       await loadLeave();
       await load();
     }
@@ -152,23 +170,24 @@ export default function StaffAttendancePanel({
     [rows],
   );
   return (
-    <div className={cn("attendance-page",moduleSurface)}>
+    <div className={cn("attendance-page",data.selfService && "personal-attendance",moduleSurface)}>
       <div className="phase-heading">
         <div>
-          <span className="eyebrow">PHASE 3C · WORKFORCE OPERATIONS</span>
-          <h1>Staff attendance & leave</h1>
+
+          <h1>{data.selfService?"My attendance & leave":"Staff attendance & leave"}</h1>
+          {data.selfService && <a href="/attendance-device">Open my registered attendance device</a>}
           <p>
-            Track daily presence, working time, corrections, leave balances and
-            approvals across every campus.
+            {data.selfService?"Record your check-in and check-out, view your attendance and apply for leave. Contact the office to correct saved entries.":"Track daily presence, working time, corrections, leave balances and approvals across permitted campuses."}
           </p>
         </div>
-        <span className="phase-badge complete">Live register</span>
+        {!data.selfService && <label style={{width:'100%'}}>Office exception reason (required for campuses with location enforcement)<input value={exceptionReason} onChange={e=>setExceptionReason(e.target.value)} placeholder="Explain why the office is entering attendance manually" maxLength={500}/></label>}
+        <span className="phase-badge complete">{data.selfService?"Personal staff record":"Live register"}</span>
       </div>
       <section className="attendance-stats">
         <article>
           <span>👥</span>
           <b>{data.summary.total}</b>
-          <small>ACTIVE STAFF</small>
+          <small>{data.selfService?"MY PROFILE":"ACTIVE STAFF"}</small>
         </article>
         <article>
           <span>✅</span>
@@ -185,50 +204,54 @@ export default function StaffAttendancePanel({
           <b>{data.summary.on_leave ?? 0}</b>
           <small>ON LEAVE</small>
         </article>
-        <article>
+        {!data.selfService && <article>
           <span>📝</span>
           <b>{data.corrections.filter((v) => v.status === "pending").length}</b>
           <small>CORRECTIONS DUE</small>
-        </article>
+        </article>}
       </section>
       <section className="attendance-workspace">
         <header>
-          <nav>
-            {[
-              ["daily", "📋 Daily register"],
-              ["leave", "🌿 Leave management"],
-              ["monthly", "📊 Monthly summary"],
-              ["corrections", "✏️ Corrections"],
-            ].map(([k, l]) => (
+          <nav className="staff-attendance-tabs" aria-label="Staff Attendance views">
+            {([
+              ["daily", data.selfService ? "My attendance" : "Daily register"],
+              ["leave", data.selfService ? "My leave" : "Leave management"],
+              ["monthly", data.selfService ? "My monthly record" : "Monthly summary"],
+              ["corrections", "Corrections"],
+            ] as const).filter(([k]) => k !== "corrections" || (!data.selfService && data.canCorrect)).map(([k, label]) => (
               <button
                 key={k}
-                className={tab === k ? "active" : ""}
+                type="button"
+                data-attendance-tab={k}
+                aria-current={tab === k ? "true" : undefined}
                 onClick={() => {
-                  setTab(k as typeof tab);
+                  setTab(k);
                   if (k === "leave") void loadLeave();
                 }}
               >
-                {l}
+                {label}
               </button>
             ))}
           </nav>
-          <div className="attendance-filters">
-            <select
+          {tab !== "leave" && <div className="attendance-filters">
+            {data.selfService ? <div className="personal-campus"><small>Registered campus</small><strong>{data.campuses[0]?.name || rows[0]?.campus_name || "Campus unavailable — contact the office"}</strong></div> : <select
+              aria-label="Campus"
               value={campus}
               onChange={(e) => {
                 setCampus(e.target.value);
                 void load(date, e.target.value, month);
               }}
             >
-              <option value="">All campuses</option>
+              <option value="">{data.selfService?"My campus":"All campuses"}</option>
               {data.campuses.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.name}
                 </option>
               ))}
-            </select>
+            </select>}
             {tab === "monthly" ? (
               <input
+                aria-label="Attendance month"
                 type="month"
                 value={month}
                 onChange={(e) => {
@@ -236,8 +259,9 @@ export default function StaffAttendancePanel({
                   void load(date, campus, e.target.value);
                 }}
               />
-            ) : (
+            ) : data.selfService ? <div className="personal-campus"><small>Today</small><strong>{today()}</strong></div> : (
               <input
+                aria-label="Attendance date"
                 type="date"
                 value={date}
                 max={today()}
@@ -247,7 +271,7 @@ export default function StaffAttendancePanel({
                 }}
               />
             )}
-          </div>
+          </div>}
         </header>
         {message && <p className="attendance-message">{message}</p>}
         {tab === "daily" && (
@@ -255,18 +279,18 @@ export default function StaffAttendancePanel({
             <div className="register-toolbar">
               <div>
                 <b>
-                  {marked} of {rows.length} marked
+                  {data.selfService ? (marked ? "Office attendance record" : "Attendance not recorded") : `${marked} of ${rows.length} marked`}
                 </b>
-                <small>Default working hours 9:00 AM–1:00 PM</small>
+                <small>{data.selfService ? "Enter your times below. Saved times can only be corrected by the school office." : "Default working hours 9:00 AM–1:00 PM"}</small>
               </div>
               <div>
-                <button
+                {data.canManage && <button
                   onClick={() =>
                     setRows((v) => v.map((x) => ({ ...x, status: "present" })))
                   }
                 >
                   Mark all present
-                </button>
+                </button>}
                 {data.canManage && (
                   <button className="primary" disabled={busy} onClick={save}>
                     {busy ? "Saving…" : "Save attendance"}
@@ -274,7 +298,28 @@ export default function StaffAttendancePanel({
                 )}
               </div>
             </div>
-            <div className="attendance-table">
+            {data.selfService ? <div className="personal-daily-record">
+              {!rows.length && <p>No linked staff profile is available. Contact the school office.</p>}
+              {rows.map(v => <article key={v.staff_id}>
+                <header><div><h2>{v.first_name} {v.last_name}</h2><p>{v.employee_number} · {v.designation}</p></div><span className="attendance-record-status">{v.status ? v.status.replaceAll("_", " ") : "Not marked"}</span></header>
+                <dl><div><dt>Date</dt><dd>{date}</dd></div><div><dt>Check in</dt><dd>{v.check_in || "Not recorded"}</dd></div><div><dt>Check out</dt><dd>{v.check_out || "Not recorded"}</dd></div></dl>
+                {date === today() && (!v.status || ['present','late'].includes(v.status)) && <div className="personal-clock-actions">
+                  <form className="personal-clock-form" onSubmit={recordOwn}>
+                    <label>Check-in time<input name="checkIn" type="time" required defaultValue={v.check_in || ""} readOnly={!!v.check_in} key={`in-${v.check_in}`} /></label>
+                    <p>{v.check_in ? "Check-in saved. Contact the office for corrections." : "Enter your arrival time, then save check-in."}</p>
+                    <button type="submit" disabled={busy || !!v.check_in}>{v.check_in ? "Check-in saved" : busy ? "Saving…" : "Save check-in"}</button>
+                  </form>
+                  <form className="personal-clock-form" onSubmit={recordOwn}>
+                    <input name="checkIn" type="hidden" value={v.check_in || ""} />
+                    <label>Check-out time<input name="checkOut" type="time" required min={v.check_in || undefined} defaultValue={v.check_out || ""} disabled={!v.check_in} readOnly={!!v.check_out} key={`out-${v.check_out}`} /></label>
+                    <p>{v.check_out ? "Check-out saved. Attendance completed." : v.check_in ? "Enter your departure time when you leave, then save check-out." : "Save check-in first. Check-out will then be available."}</p>
+                    <button type="submit" disabled={busy || !v.check_in || !!v.check_out}>{v.check_out ? "Check-out saved" : busy ? "Saving…" : "Save check-out"}</button>
+                  </form>
+                </div>}
+                {v.check_out && <p>Attendance completed. Contact the office if a correction is needed.</p>}
+                <section><h3>Office notes</h3><p>{v.notes || "No notes recorded."}</p></section>
+              </article>)}
+            </div> : <div className="staff-daily-register"><SearchFirstList label="records"><div className="attendance-table">
               <div className="attendance-row head">
                 <span>Staff member</span>
                 <span>Status</span>
@@ -298,67 +343,84 @@ export default function StaffAttendancePanel({
                       </small>
                     </b>
                   </span>
-                  <select
-                    disabled={!data.canManage}
-                    value={v.status}
-                    onChange={(e) =>
-                      setRows((x) =>
-                        x.map((r, n) =>
-                          n === i ? { ...r, status: e.target.value } : r,
-                        ),
-                      )
-                    }
-                  >
-                    <option value="present">Present</option>
-                    <option value="absent">Absent</option>
-                    <option value="late">Late</option>
-                    <option value="leave">Leave</option>
-                    <option value="half_day">Half day</option>
-                    <option value="official_duty">Official duty</option>
-                  </select>
-                  <input
-                    disabled={!data.canManage}
-                    type="time"
-                    value={v.check_in}
-                    onChange={(e) =>
-                      setRows((x) =>
-                        x.map((r, n) =>
-                          n === i ? { ...r, check_in: e.target.value } : r,
-                        ),
-                      )
-                    }
-                  />
-                  <input
-                    disabled={!data.canManage}
-                    type="time"
-                    value={v.check_out}
-                    onChange={(e) =>
-                      setRows((x) =>
-                        x.map((r, n) =>
-                          n === i ? { ...r, check_out: e.target.value } : r,
-                        ),
-                      )
-                    }
-                  />
-                  <input
-                    disabled={!data.canManage}
-                    value={v.notes}
-                    placeholder="Optional note"
-                    onChange={(e) =>
-                      setRows((x) =>
-                        x.map((r, n) =>
-                          n === i ? { ...r, notes: e.target.value } : r,
-                        ),
-                      )
-                    }
-                  />
+                  <label className="staff-attendance-field">
+                    <span aria-hidden="true" data-field-label="Status" />
+                    <select
+                      aria-label={`Status for ${v.first_name} ${v.last_name || ""}`.trim()}
+                      disabled={!data.canManage}
+                      value={v.status}
+                      onChange={(e) =>
+                        setRows((x) =>
+                          x.map((r, n) =>
+                            n === i ? { ...r, status: e.target.value } : r,
+                          ),
+                        )
+                      }
+                    >
+                      {!data.canManage&&<option value="">Not marked</option>}
+                      <option value="present">Present</option>
+                      <option value="absent">Absent</option>
+                      <option value="late">Late</option>
+                      <option value="leave">Leave</option>
+                      <option value="half_day">Half day</option>
+                      <option value="official_duty">Official duty</option>
+                    </select>
+                  </label>
+                  <label className="staff-attendance-field">
+                    <span aria-hidden="true" data-field-label="Check in" />
+                    <input
+                      aria-label={`Check in for ${v.first_name} ${v.last_name || ""}`.trim()}
+                      disabled={!data.canManage}
+                      type="time"
+                      value={v.check_in}
+                      onChange={(e) =>
+                        setRows((x) =>
+                          x.map((r, n) =>
+                            n === i ? { ...r, check_in: e.target.value } : r,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                  <label className="staff-attendance-field">
+                    <span aria-hidden="true" data-field-label="Check out" />
+                    <input
+                      aria-label={`Check out for ${v.first_name} ${v.last_name || ""}`.trim()}
+                      disabled={!data.canManage}
+                      type="time"
+                      value={v.check_out}
+                      onChange={(e) =>
+                        setRows((x) =>
+                          x.map((r, n) =>
+                            n === i ? { ...r, check_out: e.target.value } : r,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                  <label className="staff-attendance-field">
+                    <span aria-hidden="true" data-field-label="Notes" />
+                    <input
+                      aria-label={`Notes for ${v.first_name} ${v.last_name || ""}`.trim()}
+                      disabled={!data.canManage}
+                      value={v.notes}
+                      placeholder="Optional note"
+                      onChange={(e) =>
+                        setRows((x) =>
+                          x.map((r, n) =>
+                            n === i ? { ...r, notes: e.target.value } : r,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
                 </div>
               ))}
-            </div>
+            </div></SearchFirstList></div>}
           </>
         )}
         {tab === "monthly" && (
-          <div className="monthly-table">
+          <SearchFirstList label="records"><div className="monthly-table">
             <div className="monthly-row head">
               <span>Staff member</span>
               <span>Marked</span>
@@ -384,9 +446,9 @@ export default function StaffAttendancePanel({
                 <b>{s(v.on_leave) || "0"}</b>
               </div>
             ))}
-          </div>
+          </div></SearchFirstList>
         )}
-        {tab === "corrections" && (
+        {tab === "corrections" && !data.selfService && data.canCorrect && (
           <div className="correction-grid">
             <form onSubmit={(e) => submit(e, "/api/staff-attendance")}>
               <h3>Request a correction</h3>
@@ -426,7 +488,7 @@ export default function StaffAttendancePanel({
               </div>
               <label>
                 Reason
-                <textarea name="reason" required />
+                <textarea name="reason" required maxLength={500} />
               </label>
               <button disabled={busy}>Submit correction</button>
             </form>
@@ -470,11 +532,17 @@ export default function StaffAttendancePanel({
           </div>
         )}
         {tab === "leave" && leave && (
-          <div className="leave-layout">
+          <div className={cn("leave-layout", data.selfService && "personal-leave-layout")}>
             <aside>
               <form onSubmit={(e) => submit(e, "/api/staff-leave")}>
-                <h3>New leave request</h3>
+                <h3>{data.selfService ? "Apply for leave" : "New leave request"}</h3>
+                {data.selfService && <p className="leave-intro">Choose your leave dates and explain the reason. Your application will be sent to the school office for approval.</p>}
                 <input type="hidden" name="action" value="request" />
+                {data.selfService ? <section className="leave-profile" aria-label="Your staff details">
+                  <div><small>Applicant</small><strong>{s(leave.staff[0]?.first_name)} {s(leave.staff[0]?.last_name)}</strong></div>
+                  <div><small>Employee number</small><strong>{s(leave.staff[0]?.employee_number) || "Profile unavailable"}</strong></div>
+                  <div><small>Campus</small><strong>{data.campuses.find(c => c.id === s(leave.staff[0]?.campus_id))?.name || rows[0]?.campus_name || "Your school campus"}</strong></div>
+                </section> : <>
                 <label>
                   Staff member
                   <select name="staffId" required>
@@ -509,6 +577,7 @@ export default function StaffAttendancePanel({
                     ))}
                   </select>
                 </label>
+                </>}
                 <div>
                   <label>
                     Starts
@@ -521,9 +590,9 @@ export default function StaffAttendancePanel({
                 </div>
                 <label>
                   Reason
-                  <textarea name="reason" required />
+                  <textarea name="reason" required maxLength={500} />
                 </label>
-                <button disabled={busy}>Submit request</button>
+                <button disabled={busy || (data.selfService && !leave.staff.length)}>{busy ? "Submitting…" : "Submit leave application"}</button>
               </form>
               {leave.canManageTypes && (
                 <form onSubmit={(e) => submit(e, "/api/staff-leave")}>
@@ -558,7 +627,8 @@ export default function StaffAttendancePanel({
               )}
             </aside>
             <main>
-              <h3>Leave requests</h3>
+              <h3>{data.selfService ? "My leave applications" : "Leave requests"}</h3>
+              {!leave.requests.length && <p className="leave-empty">No leave applications yet.</p>}
               <div className="leave-requests">
                 {leave.requests.map((v, i) => (
                   <article key={s(v.id) || i}>
@@ -613,7 +683,8 @@ export default function StaffAttendancePanel({
                   </article>
                 ))}
               </div>
-              <h3>Leave balances</h3>
+              <h3>{data.selfService ? "My leave balances" : "Leave balances"}</h3>
+              {!leave.balances.length && <p className="leave-empty">Your leave balance will appear when the office allocates it.</p>}
               <div className="balance-grid">
                 {leave.balances.map((v, i) => (
                   <article key={s(v.id) || i}>

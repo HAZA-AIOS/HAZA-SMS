@@ -71,6 +71,111 @@
       "when": 1787932853551,
       "tag": "0009_blushing_lockheed",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "6",
+      "when": 1794457304974,
+      "tag": "0095_reusable_learning_units",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "6",
+      "when": 1794588600000,
+      "tag": "0096_email_production_automation",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "6",
+      "when": 1794626400000,
+      "tag": "0097_encrypted_email_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "6",
+      "when": 1794724402179,
+      "tag": "0098_posted_person_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "6",
+      "when": 1794776400000,
+      "tag": "0099_live_classes",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "6",
+      "when": 1794776500000,
+      "tag": "0100_live_class_school_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "6",
+      "when": 1794862900000,
+      "tag": "0101_individual_live_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "6",
+      "when": 1794863000000,
+      "tag": "0102_live_edit_daily_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "6",
+      "when": 1795630000000,
+      "tag": "0103_partnership_capital_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "6",
+      "when": 1795690000000,
+      "tag": "0104_salary_pay_basis",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "6",
+      "when": 1795690001000,
+      "tag": "0105_payroll_cash_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "6",
+      "when": 1795883492744,
+      "tag": "0106_slimy_mister_sinister",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "6",
+      "when": 1796219449064,
+      "tag": "0107_student_personal_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "6",
+      "when": 1796220288707,
+      "tag": "0108_student_family_contacts",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "6",
+      "when": 1796220908308,
+      "tag": "0109_staff_personal_profiles",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,13 @@
+/* Reserve a real badge column so long date labels cannot touch lesson content. */
+.tms-dashboard .planning-lessons>article{grid-template-columns:minmax(112px,124px) minmax(0,1fr) auto auto;column-gap:22px;row-gap:12px}
+.tms-dashboard .planning-lessons .planning-date{min-width:0;width:100%;min-height:64px;padding:12px 10px;gap:5px;box-sizing:border-box}
+.tms-dashboard .planning-lessons .planning-date strong{max-width:100%;overflow-wrap:anywhere;line-height:1.35}
+.tms-dashboard .planning-lessons>article>div:nth-child(2){min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){.tms-dashboard .planning-lessons>article{grid-template-columns:112px minmax(0,1fr);column-gap:18px}.tms-dashboard .planning-lessons>article>i,.tms-dashboard .planning-lessons>article>.curriculum-actions{grid-column:2}}
+@media(max-width:420px){.tms-dashboard .planning-lessons>article{grid-template-columns:96px minmax(0,1fr);column-gap:14px}.tms-dashboard .planning-lessons .planning-date{padding:10px 7px}}
+/* Four CRUD icons must fit inside the last column, including padding. */
+.tms-dashboard .planning-row{box-sizing:border-box;width:100%;grid-template-columns:minmax(200px,1.5fr) minmax(150px,1fr) minmax(90px,.55fr) minmax(105px,.7fr) minmax(70px,.4fr) 150px}
+.tms-dashboard .planning-row>span{min-width:0;overflow-wrap:anywhere}
+.tms-dashboard .planning-row>.curriculum-actions{justify-content:flex-end;flex-wrap:nowrap;width:100%;min-width:0}
+.tms-dashboard .planning-row>.curriculum-actions button{flex:0 0 32px}
+.tms-dashboard .planning-register{scroll-padding-inline:14px}

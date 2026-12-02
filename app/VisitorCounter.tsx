@@ -17,9 +17,9 @@ export default function VisitorCounter() {
     visitRequest.then(value => { if (active) setTotal(value); }).catch(() => { visitRequest = undefined; if (active) setFailed(true); });
     return () => { active = false; };
   }, []);
-  return <div className="border-t border-white/10 pt-5 text-center md:col-span-2" aria-live="polite">
-    <span className="text-sm text-zinc-400">Website visits</span>{" "}
-    <strong className="text-lg tabular-nums text-yellow-400">{total === null ? failed ? "Unavailable" : "…" : total.toLocaleString()}</strong>
-    <small className="mt-1 block text-xs text-zinc-500">Since counter launch · One visit per browser per day</small>
+  return <div className="border-t border-violet-300/15 pt-5 text-center md:col-span-2" aria-live="polite">
+    <span className="text-sm text-slate-400">Website visits</span>{" "}
+    <strong className="text-lg tabular-nums text-violet-300">{total === null ? failed ? "Unavailable" : "…" : total.toLocaleString()}</strong>
+    <small className="mt-1 block text-xs text-slate-500">Since counter launch · One visit per browser per day</small>
   </div>;
 }

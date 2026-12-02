@@ -1,332 +1,569 @@
+<div align="center">
+  <img src="public/tms-original-logo-transparent.png" alt="دی منٹور سکول original logo" width="112" />
+
 # HAZA-SMS
 
-[![Live](https://img.shields.io/badge/live-HAZA--SMS-6c4be7)](https://mentor-school-sms.mussawarhussain.chatgpt.site/)
-![Cloudflare Workers](https://img.shields.io/badge/runtime-Cloudflare%20Workers-f38020)
-![TypeScript](https://img.shields.io/badge/language-TypeScript-3178c6)
-![Multi-tenant](https://img.shields.io/badge/security-multi--tenant-20a779)
-![License](https://img.shields.io/badge/license-MIT-blue)
+### Complete multi-tenant School Management System
 
-HAZA-SMS is a multi-tenant School Management System for independent schools and school groups. Each registered school receives an isolated workspace, may operate multiple campuses, and sees only its own academic, operational, staff, student and financial records.
+**Production system for دی منٹور سکول — Education for life**
 
-**Live application:** [www.thementorschools.com](https://www.thementorschools.com/)
+[![Release](https://img.shields.io/badge/release-v1.0.0-7c3aed)](CHANGELOG.md)
+[![Status](https://img.shields.io/badge/status-production%20certified-16a34a)](docs/FINAL_RELEASE_CERTIFICATION.md)
+[![Roadmap](https://img.shields.io/badge/phases%200--20-complete-0ea5e9)](docs/ROADMAP_CLOSURE.md)
+[![Tests](https://img.shields.io/badge/regression%20tests-437%20passing-22c55e)](#quality-assurance)
+[![Migrations](https://img.shields.io/badge/D1%20migrations-88-f97316)](#data-and-storage)
+[![Runtime](https://img.shields.io/badge/runtime-Cloudflare%20Workers-f38020)](#technical-architecture)
 
-## A school operating system, not just a dashboard
+[Live Website](https://www.thementorschools.com/) · [Sign In](https://www.thementorschools.com/login) · [Register a School](https://www.thementorschools.com/register) · [Release Notes](CHANGELOG.md)
+</div>
 
-HAZA-SMS is being built as a dependable operating layer for real schools: one secure account can manage an organization with multiple campuses, while every campus retains its own students, staff, timetable and operational records. School leadership can see an organization-wide picture without weakening campus or tenant boundaries.
+---
 
-The project combines polished day-to-day workflows with infrastructure that is usually postponed until much later: database migrations, granular permissions, audit history, isolation tests, durable document storage and approval controls. That combination is the core ambition of HAZA-SMS.
+## Release status
 
-## Platform at a glance
+HAZA-SMS **v1.0.0** is production certified and generally available. The complete implementation roadmap—Phases 0 through 20—and the Account Management Completion Sprint are finished. Post-GA delivery now includes five Fee Enhancement sprints, dashboard-managed public content and staff profiles, four Biometric Attendance sprints, and Operational Readiness & Repair Sprint 1. The latest production build is deployed at [www.thementorschools.com](https://www.thementorschools.com/).
 
-| Area                | What HAZA-SMS delivers                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------- |
-| Identity & tenancy  | School registration, verified users, organization context and multi-campus access           |
-| Student information | Profiles, guardians, documents, enrollment history, archive/restore and validated bulk data |
-| Admissions          | Enquiries through approval, fee assignment, student conversion, letters and printable forms |
-| Workforce           | Staff profiles, teacher allocations, attendance, leave, salary and payroll foundations      |
-| Academics           | Years, terms, grades, classes, sections, subjects, curriculum and promotions                |
-| Scheduling          | Seasonal timings, periods, class/teacher timetables, conflicts, substitutions and events    |
-| Finance             | Fee plans, concessions, invoices, receipts, late fees, expenses, accounts and approvals     |
-| Examinations        | Examination types, assessments, grading schemes, grade bands and examination timetable      |
-| Public experience    | Branded school landing page, campus teams, downloads, news and events                        |
-| Governance          | Role-based authorization, tenant/campus isolation, audit logs, backups and exports          |
+**Final Release Certification & Roadmap Closure:** Complete — v1.0.0 (historical core baseline, 29 September 2026)
 
-## How HAZA-SMS works
+| Release fact               | Current value                            |
+| -------------------------- | ---------------------------------------- |
+| Product version            | `1.0.0`                                  |
+| Release channel            | General availability                     |
+| Core certification status  | Historical core baseline; LMS acceptance pending                 |
+| Completed roadmap          | Phases 0–20                              |
+| Account management         | Complete                                 |
+| Database migrations        | `0000`–`0087` — 88 continuous migrations |
+| Automated regression tests | 437 passing                              |
+| Production baseline Site version | 251                                      |
+| Primary domain             | `www.thementorschools.com`               |
 
-HAZA-SMS follows the same journey as a real school. A school registers once, creates its campuses and academic structure, admits students, assigns teachers, runs daily operations, collects fees and produces results. The system keeps every step connected, so information entered once is reused safely throughout the school.
+The historical core certificate records provider activation as it stood in September 2026. Current LMS acceptance is tracked separately below; WhatsApp billing and live financial-message testing remain paused.
+
+## What HAZA-SMS is
+
+HAZA-SMS is a secure school operating platform for independent schools and multi-campus school groups. It connects public admissions, student records, academic structures, staff, attendance, timetables, fees, examinations, learning, communication, portals, operational assets and production governance in one tenant-isolated system.
+
+Each registered school receives its own organization workspace. Every protected record is isolated by school, and campus-specific information is additionally restricted by campus. Users see only the modules, records and actions allowed by their assigned role.
+
+Every managed record list follows the HAZA-SMS CRUD convention: authorized users can create, view, edit and safely delete or archive records from the relevant module. Historical school records use Archive/Restore instead of irreversible deletion.
+
+## Complete functionality
+
+### 1. School registration, subscriptions and onboarding
+
+- Dedicated school-registration experience matching the branded sign-in design.
+- Secure organization and initial school-owner workspace creation.
+- Main-campus creation during registration.
+- Three onboarding choices: free seven-day demo, monthly and yearly.
+- Subscription enforcement before access to protected dashboard functions.
+- Payment-proof upload for bank transfer, JazzCash or Easypaisa.
+- Protected platform-administrator receipt review and approval.
+- Active, trialing, pending-review, pending-payment and expired subscription states.
+- School, campus, institutional profile, branding and academic-year configuration.
+
+| Plan           |           Price | Access rule                                |
+| -------------- | --------------: | ------------------------------------------ |
+| Seven-day demo |           Rs. 0 | Temporary private workspace for evaluation |
+| Monthly        | Rs. 5,000/month | Dashboard activates after receipt approval |
+| Yearly         | Rs. 50,000/year | Dashboard activates after receipt approval |
+
+### 2. Identity and account management
+
+- School-managed username/password accounts for users who do not have email addresses.
+- Verified-email access for school owners and invited adult users.
+- Administrator-created student, guardian, teacher, staff, accountant and administrator accounts.
+- Explicit linking between an account and its official student, guardian or staff record.
+- Administrator-visible default usernames and first-use passwords using `username123`, with compulsory first-login replacement.
+- Account creation, editing, role changes, campus changes, password resets, suspension and reactivation.
+- Avatar account menu with scrollable profile and picture settings, password/security access and sign-out.
+- Immediate session revocation after password reset or suspension.
+- School-scoped usernames, secure password derivation and lockout protection.
+- No student or parent self-registration requirement.
+
+### 3. Role-based dashboards and access control
+
+| User type                          | Typical access                                                                                           |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| School owner / super administrator | Organization-wide configuration, campuses, accounts, governance and all authorized modules               |
+| Principal / administrator          | Campus administration, admissions, students, staff, academics, approvals and reports                     |
+| Teacher                            | Assigned classes, subjects, attendance, timetable, learning resources, marks and permitted communication |
+| Accountant                         | Fee structures, invoices, payments, receipts, expenses, payroll and financial reports                    |
+| Staff member                       | Assigned operational modules and personal/authorized staff functions                                     |
+| Parent / guardian                  | Linked children only: attendance, fees, published results, assignments and school updates                |
+| Student                            | Own published learning, attendance, results, timetable and notifications                                 |
+| Auditor / monitoring operator      | Authorized audit, monitoring, incident, SLO and compliance evidence views                                |
+
+Sidebar visibility is role-aware, but the sidebar is not the security boundary. Every protected read and write is authorized again on the server.
+
+### 4. School, campus and academic configuration
+
+- School profile, abbreviation, tagline, address and contact details.
+- Multiple campuses with independent settings and user assignments.
+- Academic years with one controlled current year.
+- Academic terms, grade levels, classes/batches, sections and subjects.
+- Curriculum mapping and teacher-coverage visibility.
+- Campus-aware configuration overrides.
+- Academic promotion rules and historical enrollment continuity.
+- Audited edits throughout configuration and academic structures.
+
+### 5. Admissions management
+
+- Public online admission application with private photograph handling.
+- Enquiry and application lifecycle.
+- Guardian, contact, previous-school, medical and support information.
+- Protected application documents and verification status.
+- Admission assessments, scheduling, scores, outcomes and remarks.
+- Configurable admission fee packages and discounts.
+- Approval/rejection controls and decision notes.
+- Atomic conversion of an approved application into student, guardian, documents and enrollment records.
+- Printable admission application and confirmation letter.
+- Admission reporting and controlled data access.
+
+### 6. Student information system
+
+- Student directory with search and campus-aware filtering.
+- Complete personal, demographic and contact profile.
+- Emergency, health, allergy, accessibility and educational-support information.
+- Guardian and family relationships.
+- Profile photograph and protected document storage.
+- Document verification and notes.
+- Enrollment, roll number, class, section and academic-year history.
+- Archive/restore lifecycle without losing audit history.
+- Validated bulk import and protected export.
+- Edit controls wherever student records can be maintained.
+
+### 7. Staff, teachers and payroll
+
+- Staff directory and complete staff profiles.
+- Profile photographs, documents, qualifications, experience and employment information.
+- Protected compensation and financial fields.
+- Teacher subject, class, section and class-teacher assignments.
+- Daily staff attendance and monthly summaries.
+- Attendance corrections with approval history.
+- Leave request and approval workflow.
+- Salary configuration, payroll periods, calculation and approval controls.
+- Bulk import/export with tenant validation.
+- Selection-based bulk campus transfers with mandatory draft-payroll clearance, atomic updates, linked-account campus reassignment and permanent transfer history.
+- Edit and lifecycle controls for staff records.
+
+### 8. Student attendance
+
+- Daily class and section registers generated from active enrollments.
+- Assigned-teacher and permission checks.
+- Present, absent, late and leave statuses.
+- Monthly summaries and attendance performance.
+- Correction-request and approval workflow.
+- Linked-parent visibility.
+- Absence alert queues and audit history.
+- Campus, class, section, date and academic-year reporting.
+
+### 8A. Biometric attendance
+
+- Separate, role-protected **Biometrics** dashboard module positioned beside the attendance modules.
+- Staff face enrollment and recognition using a laptop or authorized browser camera.
+- Guardian-consented student face enrollment and attendance capture.
+- Three-sample encrypted face templates; raw photographs are not stored as biometric templates.
+- On-device face detection and descriptor generation using the browser camera.
+- Multi-campus device authorization, campus policies and individual staff shifts.
+- Random left/right head-turn liveness challenges with signed, time-limited, one-use challenge tokens.
+- Replay protection, failed-attempt tracking, configurable lockouts and administrator recovery controls.
+- Low-confidence security incidents, review thresholds and incident resolution.
+- Configurable biometric-template retention and secure removal of expired templates.
+- Staff check-in/check-out integration and student attendance integration with audit history.
+- More tolerant laptop-camera detection with a second low-light attempt and actionable capture errors.
+- Operational limitation: browser head-turn checks are basic liveness controls, not certified presentation-attack detection; high-security deployments should use depth/IR hardware or a certified provider.
+
+### 9. Timetable and scheduling
+
+- Winter and summer campus schedules.
+- School hours, working days, breaks and teaching periods.
+- Class, section, subject, teacher and room allocation.
+- Class and individual teacher weekly timetables.
+- Workload summaries and free-period visibility.
+- Teacher, class and room conflict prevention.
+- Temporary substitutions.
+- Examination schedules, rooms and invigilators.
+- School-events calendar.
+
+### 10. Fees, accounts and financial governance
+
+- Fee categories and campus/class fee structures.
+- Student fee assignments, concessions and discounts.
+- Monthly invoice generation and outstanding balances.
+- Payment collection and printable receipts.
+- Late-fee policies.
+- Expense recording and independent approval controls.
+- Cash and bank account summaries.
+- Monthly financial reporting.
+- CSV exports and print-ready reports.
+- Separate permissions for sensitive financial views, edits and approvals.
+- Student balance register, smart family search and printable student statements.
+- Scheduled-charge voucher generation and family multi-voucher allocation.
+- Consolidated family receipts and controlled financial corrections, reversals and recovery.
+- Reconciliation, reporting, period closing and closed-period protection.
+
+### 11. Examinations, marks and results
+
+- Written, oral, practical, project and mixed examination types.
+- Class/section/subject assessments and weightage.
+- Academic-year grading schemes.
+- Validated non-overlapping percentage boundaries.
+- Grade, grade point, pass/fail and remarks configuration.
+- Enrollment-based marks-entry rosters.
+- Student absence and teacher remarks.
+- Automatic percentage, grade, grade-point and pass/fail calculation.
+- Controlled submit, approve, publish and unpublish workflow.
+- Published-result locking.
+- School-branded A4 result cards.
+- Class, subject, grade and student performance analytics.
+- Rankings, learning-support indicators and controlled exports.
+
+### 12. Learning resources and assignments
+
+- Campus-targeted learning resources.
+- Draft and published resource states.
+- Class, section and subject assignments.
+- Due dates, points and supporting resources.
+- Protected R2 file delivery.
+- Parent and student visibility limited to linked or self records.
+
+### 13. Communication and notifications
+
+- Campus-aware announcements.
+- Audience and priority targeting.
+- Secure direct messages.
+- In-app notifications and read tracking.
+- Delivery preferences.
+- Operational alerts for authorized administrators.
+- Parent feedback workflow.
+
+### 14. Parent and student portals
+
+- Parent switching between explicitly linked children.
+- Child attendance, fees, published results and learning information.
+- School announcements and notifications.
+- Student access to the student’s own published assignments, resources, results and updates.
+- Server-side link validation prevents access to unrelated students.
+
+### 15. School operations and assets
+
+- Library operations.
+- School assets and asset assignments.
+- Transport records.
+- Visitor management.
+- Service requests.
+- Official documents.
+- Medical and discipline records.
+- School events.
+- Campus-scoped operational reporting and audit history.
+
+### 16. Public website and content management
+
+- Responsive Tailwind-based landing page using the original دی منٹور سکول logo.
+- Main Campus and Hadi Campus presentation.
+- Curriculum, learning approach, school life and team sections.
+- Mobile navigation, scroll animation and back-to-top behavior.
+- Public online admission form.
+- Dashboard-managed News & Events with create, edit and publish controls.
+- Categorized public downloads.
+- Image and PDF thumbnail previews.
+- Resumable multipart R2 uploads for public files up to 5 GB.
+- Range-aware public PDF delivery.
+- School gallery, visitor counter and contact information.
+- Dashboard-managed public staff profiles for Main and Hadi campuses.
+- Staff profile photographs, biography, public role, group, ordering, publish/unpublish and campus controls.
+- Landing-page staff sections automatically support additional published staff without source-code edits.
+
+### 17. HAZA School Assistant
+
+- Floating branded public assistant.
+- Typed questions and suggested prompts.
+- English, Urdu and Roman Urdu support.
+- School-grounded answers for admissions, curriculum, timings, campuses, news and downloads.
+- Browser voice recognition where supported.
+- Optional spoken answers through browser speech synthesis.
+- Secure server routes for optional OpenAI responses and recorded-audio transcription.
+- Automatic fallback to verified public school information when OpenAI is not configured.
+- Strict separation from student, parent, staff, payment and dashboard records.
+
+### 18. Monitoring, reliability and governance
+
+- Application, D1 and R2 health checks.
+- Service-check history and automated refresh.
+- Incident creation, acknowledgement, ownership, resolution notes and audit history.
+- Configurable automatic checks and consecutive-failure thresholds.
+- Capacity budgets and warnings for school-scoped logical D1 data and tracked R2 storage.
+- Backup age, stored size, SHA-256 metadata integrity and failure history.
+- API response-time telemetry with average, p50 and p95.
+- Failed-request, slow-endpoint and slow-module analysis.
+- Reliability score, MTTA, MTTR and availability trends.
+- Capacity-growth projections and prioritized recommendations.
+- Guided non-destructive backup restore, rollback, incident and access-continuity drills.
+- Seven service-level objectives, error budgets and breach alerts.
+- Continuity ownership, governance reviews and corrective actions.
+- Automated compliance evidence, control freshness and completeness.
+- Executive risk register, heat map, trends and assurance alerts.
+- Authorized CSV and print reporting.
+
+## End-to-end school workflow
 
 ```mermaid
 flowchart TD
-    A[School registers] --> B[Configure campuses and academic year]
-    B --> C[Add classes, subjects and staff]
-    C --> D[Admit and enroll students]
-    D --> E[Run attendance, timetable and fees]
-    E --> F[Create assessments and enter marks]
-    F --> G[Calculate grades and prepare results]
-    G --> H[Leadership reviews reports]
+    A[Register school and select plan] --> B[Configure campuses and academic year]
+    B --> C[Create academic structure and staff]
+    C --> D[Review and approve admissions]
+    D --> E[Enroll students and link guardians]
+    E --> F[Run attendance, timetable and learning]
+    F --> G[Manage fees, payroll and operations]
+    G --> H[Enter, approve and publish results]
+    H --> I[Review analytics, monitoring and governance]
 ```
 
-### A simple operating scenario
+## Account provisioning workflow
 
-Imagine that **Green Valley School** has a Main Campus and a Junior Campus:
+Students and many parents do not need email addresses. The school controls account creation:
 
-1. The school administrator signs in and selects **Main Campus** from the campus menu.
-2. In **Academics**, the administrator creates the academic year, terms, classes, sections and subjects.
-3. In **Staff**, teachers are added and assigned to the classes and subjects they teach.
-4. In **Admissions**, an application is reviewed and approved. HAZA-SMS creates the student profile and active enrollment without re-entering the same information.
-5. Teachers use **Attendance** and **Timetable** only for their assigned work.
-6. The accountant assigns a fee structure, generates the monthly invoice and records payment. The receipt is immediately printable.
-7. The examination officer creates an examination type, grading scheme and assessment.
-8. The assigned teacher opens **Examinations → Marks entry**, selects the assessment, enters marks or marks a student absent, and adds a short teacher remark.
-9. HAZA-SMS calculates each percentage, grade, grade point and pass status from the school’s configured rules.
-10. The principal can review reports for one campus or the whole organization, while another registered school can never see Green Valley School’s information.
+1. Create the official student, guardian or staff record.
+2. Open **Access Control → Accounts**.
+3. Select the account type and link the official record.
+4. Assign the correct role and campus scope.
+5. Share the school code, default username and first-use password (`username123`).
+6. The user signs in and must create a new password before accessing the dashboard.
 
-### Which area should I open?
+Passwords are never stored as plain text. While a password change is still due, Access Control shows the deterministic first-use value to authorized administrators. If access is lost, an administrator resets it to `username123`; active sessions are revoked and another password change is required.
 
-| I want to…                     | Open…                      | What happens next                                                       |
-| ------------------------------ | -------------------------- | ----------------------------------------------------------------------- |
-| Register or configure a school | Configuration              | Add school details, campuses, academic years and institutional settings |
-| Admit a child                  | Admissions                 | Move from enquiry to application, approval, fee package and enrollment  |
-| Find or update a learner       | Students                   | Open the profile, family, documents and enrollment history              |
-| Set up teaching                | Academics / Staff          | Create the structure, subjects and teacher assignments                  |
-| Record who attended            | Attendance                 | Choose the date and class, then mark the loaded student roster          |
-| Build the weekly schedule      | Timetable                  | Configure timings and assign class, teacher, subject and room periods   |
-| Collect school fees            | Fees                       | Assign fees, create invoices, receive payment and print receipts        |
-| Prepare examinations           | Examinations               | Define types, grading rules, assessments and examination schedules      |
-| Enter student marks            | Examinations → Marks entry | Choose an assessment, complete the roster and save calculated results   |
-| Check accountability           | Security & Audit           | Review protected actions, actors, outcomes and backup history           |
-
-> **Important:** changing the selected campus changes the operational data shown on the dashboard. Organization-wide users may review multiple campuses; campus-scoped users only see campuses assigned to them. Permissions are checked again on the server whenever data is viewed or changed.
-
-## Current capabilities
-
-- School registration, verified identity and organization selection
-- Multi-school and multi-campus data isolation
-- Server-enforced roles and granular permissions
-- School, campus and academic-year configuration
-- Audit history, security controls and backup foundation
-- Student directory, complete profiles, guardians, documents and enrollment history
-- Bulk student import/export and validation
-- Admission enquiry, application, assessment, approval and enrollment conversion
-- Printable admission forms, admission letters and reporting
-- Staff profiles, photographs, documents, qualifications and experience
-- Teacher subject, class and class-teacher assignments
-- Staff attendance, leave management, salary configuration and payroll foundation
-- Academic years, terms, grade levels, classes, sections, subjects and curriculum mapping
-- Promotion rules and enrollment-history integration
-- Daily student attendance, correction requests, reports and absence alerts
-- Seasonal school schedules, period definitions and class timetables
-- Teacher timetables, workload summaries, conflict detection and substitutions
-- Examination timetables, invigilator and room conflict checks, and school events calendar
-- Fee categories, class/campus fee structures, concessions and student fee assignments
-- Monthly invoices, outstanding balances, payment collection and printable fee receipts
-- Campus-aware late-fee rules, expense tracking and monthly financial reports
-- Cash and bank account summaries, independent expense approvals and CSV/print exports
-- Reusable examination types, class assessments and academic-year grading schemes
-- Validated, non-overlapping grade boundaries with pass/fail and grade-point configuration
-- Roster-based marks entry, absence handling, automatic percentage/grade calculation and teacher remarks
-- Campus-filtered examination analytics with class, subject, grade and student performance comparisons
-- Promotion-ready rankings, support indicators and controlled CSV performance exports
-- Campus-targeted learning resources with draft and publication controls
-- Class and section assignments with subjects, due dates, points and supporting resources
-- Campus-aware announcements with audience and priority controls
-- Secure direct messages, in-app notifications, read tracking and delivery preferences
-- Parent portal with linked-child switching, attendance, fees, results, learning and school updates
-- Student self-service portal with published assignments, resources, results and notifications
-- Campus-scoped operations centre for library, assets, transport, visitors, service requests, official documents, medical, discipline and school events
-- Public landing page with Main Campus and Hadi Campus presentation
-- Dashboard-managed Downloads and News & Events with publish controls
-- Resumable multipart R2 uploads for public download files up to 5 GB
-- Protected production monitoring with recorded D1/R2 response times and automatic refresh
-- Tenant-isolated incident acknowledgement, resolution notes and audited operator actions
-- Configurable automatic service checks with consecutive-failure thresholds
-- Dashboard service and recovery alerts for authorized production operators
-- School-scoped capacity budgets with D1 logical-data and tracked R2 consumption monitoring
-- Backup age, size and SHA-256 metadata verification with failure history
-- End-to-end dashboard API telemetry with average, p50, p95, failures and slow-module analysis
-
-## Security architecture
+## Security model
 
 ```mermaid
 flowchart TD
-    A[Authenticated user] --> B[Server authorization]
-    B --> C[Organization boundary]
-    C --> D[Campus boundary]
-    D --> E[(Cloudflare D1)]
-    D --> F[(Cloudflare R2)]
-    B --> G[(Audit history)]
+    A[Verified or managed identity] --> B[Server authorization]
+    B --> C[Subscription gate]
+    C --> D[Organization boundary]
+    D --> E[Campus and record scope]
+    E --> F[(Cloudflare D1)]
+    E --> G[(Cloudflare R2)]
+    B --> H[(Audit history)]
 ```
-
-The browser never decides whether an operation is allowed. Every protected request is re-authorized on the server, bound to the active organization and—where applicable—the selected campus. Linked academic records are validated against that same scope before a write is accepted.
-
-## Architecture
-
-| Layer           | Technology                                   | Responsibility                                        |
-| --------------- | -------------------------------------------- | ----------------------------------------------------- |
-| Application     | React, Vinext, TypeScript                    | Server-rendered dashboard and protected workflows     |
-| Styling         | Tailwind-compatible CSS and component styles | Responsive school administration interface            |
-| Runtime         | Cloudflare Workers                           | API routes and server-side authorization              |
-| Structured data | Cloudflare D1 + Drizzle                      | Tenant records, migrations and indexes                |
-| File storage    | Cloudflare R2                                | Student/staff photos, documents and generated records |
-| Identity        | Sign in with ChatGPT temporarily             | Verified user identity during development             |
-| Authorization   | Application RBAC                             | Permission and campus checks on protected operations  |
-| History         | D1 audit logs                                | Records sensitive views and data changes              |
-
-## Multi-tenant security model
-
-Every protected record is scoped by `organization_id`. Campus-specific records are additionally scoped by `campus_id`. API routes resolve the authenticated user’s active organization and campus, verify permissions server-side, and reject cross-tenant or unauthorized campus access. Sidebar visibility is only a convenience; it is not the security boundary.
 
 Key controls include:
 
-- Organization and campus ownership checks
-- Server-side permission checks for view, create, edit, approve, export and sensitive-data actions
-- Same-origin validation and rate limiting for writes
-- Audited high-value actions
-- Tenant-scoped D1 queries and R2 object paths
-- Version-controlled migrations and indexed query paths
-- Backup manifests restricted to one organization
+- `organization_id` isolation on protected school records.
+- Additional `campus_id` boundaries where the workflow is campus-specific.
+- Granular server-side permissions for view, create, edit, approve, publish, export and sensitive actions.
+- Explicit student, guardian and staff account links.
+- PBKDF2-SHA-256 password derivation with per-account salt and the Cloudflare-supported 100,000-iteration limit.
+- Random managed-session tokens stored only as SHA-256 hashes.
+- Secure HTTP-only, same-site cookies.
+- Five-attempt login lockout for 15 minutes.
+- Same-origin enforcement and bounded request bodies.
+- Rate limits for security-sensitive and public operations.
+- Tenant-scoped D1 queries and R2 object paths.
+- Audited high-value actions and denied access.
+- Subscription gating for inactive schools.
+- Version-controlled database migrations and backup coverage.
 
-## Timetable system
+## Technical architecture
 
-- Winter and summer schedules per campus
-- Configurable school hours, breaks and working days
-- Teaching-period definitions
-- Class, section, subject, teacher and room assignments
-- Individual teacher weekly timetables
-- Teacher workload and free-period summaries
-- Teacher, class and room conflict prevention
-- Temporary substitute-teacher scheduling
-- Campus, academic-year and schedule isolation
-- Audit history for timetable changes
+| Layer          | Technology                                           | Responsibility                                            |
+| -------------- | ---------------------------------------------------- | --------------------------------------------------------- |
+| Application    | React 19, Next.js 16, Vinext                         | Public website, server-rendered dashboard and workflows   |
+| Language       | TypeScript 5                                         | Strict application and server types                       |
+| Styling        | Tailwind CSS 4, responsive component CSS, AOS        | Branded responsive interface and public motion            |
+| Build          | Vite 8                                               | Cloudflare-compatible production bundle                   |
+| Runtime        | Cloudflare Workers                                   | API routes, authorization and application rendering       |
+| Database       | Cloudflare D1, Drizzle ORM                           | Tenant records, schema migrations and indexed queries     |
+| File storage   | Cloudflare R2                                        | Photos, documents, receipts, public resources and backups |
+| Authentication | Verified-email identity plus school-managed accounts | Adult email access and username access without email      |
+| Authorization  | Application RBAC                                     | Role, organization, campus and linked-record enforcement  |
+| Operations     | Built-in monitoring and governance modules           | Health, incidents, capacity, SLOs, drills and compliance  |
 
-## Examination and grading foundation
+## Data and storage
 
-- Reusable written, oral, practical, project and mixed assessment types
-- Default weightage and result-approval requirements per type
-- Campus-specific assessments linked to year, term, class, section and subject
-- Maximum marks, passing marks and assessment weightage validation
-- Academic-year or organization-wide grading schemes
-- Percentage bands, grade points, remarks and passing-status rules
-- Overlap prevention for grading ranges
-- Existing examination timetable, rooms, invigilators and events retained
-- Audit entries for type, assessment, scheme and boundary creation
-- Marks rosters generated from active enrollment records
-- Assigned-teacher checks before marks can be saved
-- Automatic percentage, grade, grade-point and pass/fail calculation
-- Student absence tracking and contextual teacher remarks
-- Audited marks updates with organization and campus validation
-- Controlled workflow from marks entry through submission, approval and publication
-- Separate server permissions for approving, publishing and printing results
-- Published results locked until an authorized officer deliberately unpublishes them
-- School-branded A4 result cards with marks, percentages, grades, remarks and signatures
-- Tenant- and campus-scoped result-card access with an audit entry for every print
+- The `drizzle/` directory contains 88 immutable migrations numbered `0000` through `0087`.
+- D1 stores structured tenant, identity, academic, operational and governance records.
+- R2 stores protected and public files under scoped object paths.
+- Organization backups include current school tables while excluding live session secrets.
+- Completed backups record size, checksum metadata, integrity status and verification time.
+- Existing deployed migrations must never be edited; every schema change requires a new migration.
 
 ## Repository structure
 
 ```text
-app/                 Dashboard panels and protected API routes
-db/                  Drizzle schema and D1 access helpers
-drizzle/             Version-controlled D1 migrations
-lib/                 Authorization, security and CSV helpers
-public/              School logo and public assets
-tests/               Render and security-boundary tests
-worker/              Cloudflare Worker entry point
-.openai/hosting.json Sites bindings for D1 and R2
+app/                         Pages, dashboard panels and protected API routes
+db/                          Drizzle schema and D1 access helpers
+drizzle/                     Ordered D1 migrations 0000–0087
+lib/                         Authorization, security, monitoring and domain logic
+public/                      Original school logo and public assets
+release/certification.json   Machine-readable v1.0.0 certification manifest
+scripts/                     Build, environment and certification tooling
+tests/                       Registered regression and security-boundary tests
+worker/                      Cloudflare Worker entry point
+docs/                        Operations, security and release documentation
+.openai/hosting.json         Sites bindings for D1 and R2
 ```
 
 ## Local development
 
-Requirements: Node.js 22.13 or later and npm.
+### Requirements
+
+- Node.js 22.13 or later
+- npm
+- Cloudflare-compatible local environment for D1/R2-backed workflows
+
+### Install and start
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Useful commands:
+### Available commands
+
+| Command                   | Purpose                                                               |
+| ------------------------- | --------------------------------------------------------------------- |
+| `npm run dev`             | Start the local development server                                    |
+| `npm run typecheck`       | Run strict TypeScript validation                                      |
+| `npm run lint`            | Run ESLint                                                            |
+| `npm run build`           | Create the verified production build                                  |
+| `npm run test:regression` | Run the current regression tests                                          |
+| `npm run certify:release` | Validate release identity, migrations, documents and test inventory   |
+| `npm run verify`          | Run the complete certification, type, lint, build and regression gate |
+| `npm run db:generate`     | Generate a new Drizzle migration after an approved schema change      |
+
+Do not commit `.env` files, API keys, production exports, payment evidence, or student/staff documents.
+
+## Quality assurance
+
+The v1.0.0 release gate requires all of the following to pass:
+
+1. Release manifest consistency.
+2. Strict TypeScript checking.
+3. ESLint with zero errors.
+4. Cloudflare-compatible production build.
+5. All registered regression tests.
+6. Continuous migration numbering from `0000` through `0087`.
+7. Tenant- and campus-isolation assertions.
+8. Role and linked-record authorization assertions.
+9. Backup-table and secret-exclusion coverage.
+
+Run the complete gate before every production release:
 
 ```bash
-npm test
-npm run build
-npm run db:generate
+npm run verify
 ```
 
-Do not commit `.env` files, credentials, production exports or student/staff documents.
+## Production operations
 
-## Database migrations
+Source certification does not replace recurring operational work. Production operators must continue to:
 
-The `drizzle/` directory contains the ordered D1 schema history. New database work must use a new migration, be reviewed for tenant ownership and indexes, and pass testing before deployment. Never rewrite an already-deployed migration.
+- maintain a recent verified backup;
+- run service checks after material deployments;
+- review active incidents, failed requests and slow modules;
+- monitor D1 and R2 planning budgets;
+- complete isolated recovery drills on schedule;
+- review SLO breaches, error budgets and continuity ownership;
+- maintain fresh compliance evidence and assigned executive risks;
+- run role-based smoke tests after significant releases.
 
-## Development workflow
+## Recommended first data-entry order
 
-1. Create a focused branch for the phase or fix.
-2. Implement database, API, permission and interface layers together.
-3. Add or update security-boundary tests.
-4. Run the complete test suite.
-5. Commit and update GitHub.
-6. Merge the completed phase into `main`.
-7. Publish and verify the Sites deployment.
+After creating a school workspace, enter records in this order so dependent modules have the data they need:
 
-## Current application screenshots
+1. School profile and campuses.
+2. Academic year and terms.
+3. Grade levels.
+4. Classes/batches and sections.
+5. Subjects and curriculum mapping.
+6. Staff and teachers.
+7. Teacher/class/subject assignments.
+8. Fee structures and admission fee packages.
+9. Students, guardians and enrollments—or process them through Admissions.
+10. Timetable, attendance, examinations, learning and communication records.
+11. Managed accounts after each person’s official record exists.
 
-The screenshots below show the current production design of The Mentor School public website and authenticated school-management dashboard.
+## Documentation
 
-### Public landing page
+| Document                                                                  | Purpose                                                             |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| [Final Release Certification](docs/FINAL_RELEASE_CERTIFICATION.md)        | v1.0.0 acceptance scope and certification boundary                  |
+| [Roadmap Closure](docs/ROADMAP_CLOSURE.md)                                | Formal closure of Phases 0–20                                       |
+| [Account Management](docs/ACCOUNT_MANAGEMENT.md)                          | Managed accounts, passwords, linking and recovery                   |
+| [Production Rollout](docs/PRODUCTION_ROLLOUT.md)                          | Deployment, smoke testing, backup and rollback procedures           |
+| [Production Operations](docs/PRODUCTION_OPERATIONS.md)                    | Monitoring, incidents, capacity, telemetry and daily checks         |
+| [Production Automation](docs/PRODUCTION_AUTOMATION.md)                    | Automated service checks and alert behavior                         |
+| [Public AI Assistant](docs/PUBLIC_AI_ASSISTANT.md)                        | Assistant grounding, audio, security and optional OpenAI activation |
+| [Reliability Analytics](docs/RELIABILITY_ANALYTICS.md)                    | Reliability scores, trends and capacity forecasting                 |
+| [Resilience Drills](docs/RESILIENCE_DRILLS.md)                            | Recovery exercises and evidence requirements                        |
+| [SLO & Continuity Governance](docs/SLO_CONTINUITY_GOVERNANCE.md)          | Objectives, error budgets, ownership and reviews                    |
+| [Compliance & Executive Risk](docs/COMPLIANCE_EVIDENCE_RISK_REPORTING.md) | Evidence controls, executive risks and reporting                    |
 
-#### Landing hero and navigation
+## Completed roadmap
 
-![The Mentor School public landing page hero](docs/screenshots/Screenshot%202026-09-07%20212419.png)
+| Phase                                   | Delivery                                                                                         | Status                                        |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| 0                                       | Secure multi-tenant foundation                                                                   | Complete                                      |
+| 1                                       | Student information system                                                                       | Complete                                      |
+| 2                                       | Admissions management                                                                            | Complete                                      |
+| 3                                       | Staff and payroll foundation                                                                     | Complete                                      |
+| 4                                       | Academic structure and tenant isolation                                                          | Complete                                      |
+| 5                                       | Attendance                                                                                       | Complete                                      |
+| 6                                       | Timetables, substitutions and events                                                             | Complete                                      |
+| 7                                       | Fees and financial controls                                                                      | Complete                                      |
+| 8                                       | Examinations and results                                                                         | Complete                                      |
+| 9                                       | Learning resources and assignments                                                               | Complete                                      |
+| 10                                      | Communication and notifications                                                                  | Complete                                      |
+| 11                                      | Parent and student portals                                                                       | Complete                                      |
+| 12                                      | Operations and asset management                                                                  | Complete                                      |
+| 13                                      | Advanced analytics and reporting                                                                 | Complete                                      |
+| 14                                      | Production readiness and rollout                                                                 | Complete                                      |
+| 15                                      | Production monitoring and operations                                                             | Complete                                      |
+| 16                                      | Operational automation and service alerts                                                        | Complete                                      |
+| 16A                                     | Public HAZA School Assistant                                                                     | Complete; optional OpenAI activation deferred |
+| 17                                      | Reliability analytics and capacity planning                                                      | Complete                                      |
+| 18                                      | Proactive resilience and recovery drills                                                         | Complete                                      |
+| 19                                      | Service-level objectives and continuity governance                                               | Complete                                      |
+| 20                                      | Automated compliance evidence and executive risk reporting                                       | Complete                                      |
+| Completion Sprint                       | Managed account administration                                                                   | Complete                                      |
+| Final Certification                     | Production certification and roadmap closure                                                     | Complete — v1.0.0                             |
+| Fee Enhancement Sprints 1–5             | Balance register, vouchers, family allocation, corrections, reconciliation and closing controls  | Complete                                      |
+| Public Landing Management               | Dashboard-managed events, downloads and staff profiles with photographs                          | Complete                                      |
+| Biometric Attendance Sprints 1–4        | Staff pilot, multi-campus deployment, student attendance, anti-spoofing and operational security | Complete                                      |
+| Operational Readiness & Repair Sprint 1 | Complete module audit, critical cleanup repair, recovery-gated organization reset                | Complete                                      |
 
-#### Learning approach
+## Release and development workflow
 
-![The Mentor School learning approach](docs/screenshots/Screenshot%202026-09-07%20212449.png)
+1. Create a focused branch for the approved change.
+2. Implement database, server authorization, interface and audit behavior together.
+3. Add or update tenant-, campus- and role-boundary tests.
+4. Add a new migration when the data model changes.
+5. Run `npm run verify`.
+6. Update the changelog and affected documentation.
+7. Commit, push, review and merge into `main`.
+8. Publish the exact verified commit.
+9. Run production service and role smoke checks.
 
-#### International-standard curriculum
+## Support and school contact
 
-![The Mentor School curriculum](docs/screenshots/Screenshot%202026-09-07%20212534.png)
+- Website: [www.thementorschools.com](https://www.thementorschools.com/)
+- Email: [thementorschool.info@gmail.com](mailto:thementorschool.info@gmail.com)
+- Phone / WhatsApp: [0301 0763122](https://wa.me/923010763122)
+- Location: Adda Machiwal, Vehari, Punjab, Pakistan
 
-### School management dashboard
+## Release closure
 
-#### Dashboard home
+HAZA-SMS v1.0.0 is complete for its defined production scope. Future improvements are managed as versioned post-GA enhancements, security and dependency maintenance, customer-requested features, or optional third-party activations—not as unfinished work from the closed roadmap.
 
-![The Mentor School SMS dashboard home](docs/screenshots/Screenshot%202026-09-07%20212139.png)
+Copyright © دی منٹور سکول. No open-source license is currently included in this repository.
 
-#### Student directory
 
-![The Mentor School SMS student directory](docs/screenshots/Screenshot%202026-09-07%20212227.png)
+### LMS Sprint 24 acceptance
 
-#### Access control
+The September 2026 core certification is historical and does not certify subsequent LMS increments. Current scope: migrations 0000–0087. See [Sprint 24 evidence and remaining school checks](docs/LMS_SPRINT24_ACCEPTANCE.md) and `release/lms-acceptance.json`. Full LMS acceptance remains pending school-account, device, recovery and load sign-off. WhatsApp billing remains paused.
 
-![The Mentor School SMS access control](docs/screenshots/Screenshot%202026-09-07%20212303.png)
+Fictional trial: see [section-by-section dataset and login setup](docs/LMS_FICTIONAL_TRIAL.md). Activate it in Learning → Settings. Samples stay labelled DEMO; school acceptance remains pending.
 
-#### Fees and financial governance
+Teacher access review: see [role boundaries and verification](docs/TEACHER_ACCESS_AUDIT.md). Ordinary teachers use personal attendance/leave and assignment-scoped teaching data; administrative directories and bulk messaging are excluded.
 
-![The Mentor School SMS fees dashboard](docs/screenshots/Screenshot%202026-09-07%20212353.png)
+Student role review: [Student access audit](docs/STUDENT_ACCESS_AUDIT.md).
 
-### Code and security implementation
-
-The application uses TypeScript, React/Vinext, Cloudflare Workers, D1, R2, server-side RBAC, campus isolation, audit controls, and version-controlled database migrations.
-
-#### Server-side finance permissions
-
-![HAZA-SMS finance permission implementation](docs/screenshots/code-finance-permissions.png)
-
-#### Financial approval enforcement
-
-![HAZA-SMS financial approval implementation](docs/screenshots/code-financial-approval.png)
-
-## Roadmap
-
-| Milestone                                                                         | Status      |
-| --------------------------------------------------------------------------------- | ----------- |
-| Phase 0 — Secure multi-tenant foundation                                          | Complete    |
-| Phase 1 — Student information system                                              | Complete    |
-| Phase 2 — Admissions management                                                   | Complete    |
-| Phase 3 — Staff and payroll foundation                                            | Complete    |
-| Phase 4 — Academic structure and tenant isolation                                 | Complete    |
-| Phase 5 — Attendance foundation                                                   | Complete    |
-| Phase 6 — Timetables, substitutions and events                                    | Complete    |
-| Phase 7 — Fees and financial controls                                             | Complete    |
-| Phase 8 — Examinations and results                                                | Complete — 8A–8D |
-| Phase 9 — Learning resources and assignments                                      | Complete    |
-| Phase 10 — Communication and notifications                                        | Complete    |
-| Phase 11 — Parent and student portals                                              | Complete    |
-| Phase 12 — Operations and Asset Management                                         | Complete    |
-| Phase 13 — Advanced Analytics and Reporting                                       | Repair deployed; authenticated verification pending |
-| Phase 14 — Production Readiness and Rollout                                       | Implementation ready; operational verification pending |
-| Phase 15 — Production Monitoring and Operations                                   | Complete — 15A–15F |
-| Phase 16 — Operational Automation and Service Alerts                              | Complete |
-
-Phase 16 adds dashboard-session automation, configurable failure thresholds, incident recovery and visible operator alerts. The automation model is maintained in [`docs/PRODUCTION_AUTOMATION.md`](docs/PRODUCTION_AUTOMATION.md).
-
-Release 0.16.1 closes the original Phase 15D and 15E gaps with capacity budgets, backup-integrity verification and tenant-scoped performance telemetry. D1 consumption is the logical byte size of the latest school recovery snapshot; R2 consumption is calculated from app-tracked school objects, receipts and backups. These values are operational planning measurements, not Cloudflare billing quotas.
-
-**Next phase:** Phase 17 — Reliability Analytics and Capacity Planning.
-
-## The long-term vision
-
-HAZA-SMS aims to give an independent school the operational depth of a large enterprise platform without losing clarity. The result should be a system where a receptionist can complete an admission, a teacher can manage an assigned class, an accountant can control collections, and a principal can approve and analyze school performance—with each person seeing exactly the information their role permits.
-
-## License
-
-This repository is licensed under the [MIT License](LICENSE).
+Parent role review: [Parent access audit](docs/PARENT_ACCESS_AUDIT.md).

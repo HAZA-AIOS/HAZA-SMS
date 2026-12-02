@@ -1,45 +1,26 @@
+import {removeDemoSession} from "../../../../lib/demo-session-cleanup";
 import { env } from "cloudflare:workers";
 import { authorize } from "../../../../lib/authorization";
 import { enforceRateLimit, requireSameOrigin } from "../../../../lib/security";
-
+import {academicYearUnreferenced} from '../../../../lib/academic-year-references';
 export const dynamic = "force-dynamic";
-const clean = (value: unknown, length = 80) => typeof value === "string" ? value.trim().slice(0, length) : "";
-const checked = (value: unknown) => value === true || value === "true" || value === "on";
-
-export async function POST(request: Request) {
-  const sameOrigin=requireSameOrigin(request);if(sameOrigin)return sameOrigin;
-  const auth = await authorize("academic_years.manage");
-  if (!auth) return Response.json({ error: "You do not have permission to manage academic years." }, { status: 403 });
-  if(!await enforceRateLimit(auth,"academic_year.create",10,300))return Response.json({error:"Too many academic-year changes. Try again later."},{status:429});
-  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
-  const name = clean(body?.name), startsOn = clean(body?.startsOn, 10), endsOn = clean(body?.endsOn, 10);
-  const isCurrent = checked(body?.isCurrent);
-  if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(startsOn) || !/^\d{4}-\d{2}-\d{2}$/.test(endsOn) || startsOn >= endsOn) {
-    return Response.json({ error: "Enter a valid name and date range." }, { status: 400 });
-  }
-  const id = crypto.randomUUID();
-  const statements = [];
-  if (isCurrent) statements.push(env.DB.prepare("UPDATE academic_years SET is_current=0,status=CASE WHEN status='active' THEN 'closed' ELSE status END,updated_at=unixepoch()*1000 WHERE organization_id=?1").bind(auth.organizationId));
-  statements.push(
-    env.DB.prepare("INSERT INTO academic_years (id,organization_id,name,starts_on,ends_on,is_current,status) VALUES (?1,?2,?3,?4,?5,?6,?7)").bind(id, auth.organizationId, name, startsOn, endsOn, isCurrent ? 1 : 0, isCurrent ? "active" : "draft"),
-    env.DB.prepare("INSERT INTO audit_logs (id,organization_id,actor_user_id,action,entity_type,entity_id,outcome) VALUES (?1,?2,?3,'academic_year.create','academic_year',?4,'success')").bind(crypto.randomUUID(), auth.organizationId, auth.userId, id),
-  );
-  try { await env.DB.batch(statements); return Response.json({ ok: true }); }
-  catch { return Response.json({ error: "An academic year with this name already exists." }, { status: 409 }); }
-}
-
-export async function PUT(request: Request) {
-  const sameOrigin=requireSameOrigin(request);if(sameOrigin)return sameOrigin;
-  const auth = await authorize("academic_years.manage");
-  if (!auth) return Response.json({ error: "You do not have permission to manage academic years." }, { status: 403 });
-  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
-  const id = clean(body?.academicYearId);
-  const year = await env.DB.prepare("SELECT id FROM academic_years WHERE id=?1 AND organization_id=?2").bind(id, auth.organizationId).first();
-  if (!year) return Response.json({ error: "Academic year not found." }, { status: 404 });
-  await env.DB.batch([
-    env.DB.prepare("UPDATE academic_years SET is_current=0,status=CASE WHEN status='active' THEN 'closed' ELSE status END,updated_at=unixepoch()*1000 WHERE organization_id=?1").bind(auth.organizationId),
-    env.DB.prepare("UPDATE academic_years SET is_current=1,status='active',updated_at=unixepoch()*1000 WHERE id=?1 AND organization_id=?2").bind(id, auth.organizationId),
-    env.DB.prepare("INSERT INTO audit_logs (id,organization_id,actor_user_id,action,entity_type,entity_id,outcome) VALUES (?1,?2,?3,'academic_year.set_current','academic_year',?4,'success')").bind(crypto.randomUUID(), auth.organizationId, auth.userId, id),
-  ]);
-  return Response.json({ ok: true });
-}
+const clean=(value:unknown,length=80)=>typeof value==='string'?value.trim().slice(0,length):'';
+const checked=(value:unknown)=>value===true||value==='true'||value==='on';
+const validDate=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+async function access(request:Request){const origin=requireSameOrigin(request);if(origin)return origin;const auth=await authorize('academic_years.manage');if(!auth)return Response.json({error:'You do not have permission to manage academic years.'},{status:403});if(!await enforceRateLimit(auth,'academic_year.change',30,300))return Response.json({error:'Too many academic-year changes. Try again later.'},{status:429});return auth;}
+export async function GET(request?:Request){const auth=await authorize('academic_years.manage');if(!auth)return Response.json({error:'Permission denied.'},{status:403});const previewId=request?new URL(request.url).searchParams.get('demoPreview'):null;if(previewId){if(!auth.organizationWide)return Response.json({error:'School-wide access is required.'},{status:403});try{const result=await removeDemoSession(env.DB,auth.organizationId,auth.userId,previewId,auth.membershipId,true);return Response.json(result,{status:result.ok?200:409,headers:{'cache-control':'private, no-store'}});}catch(error){console.error('Demo preview failed',error instanceof Error?error.message:'Database error');return Response.json({error:'The demo dependencies could not be inspected safely.'},{status:409});}}const rows=await env.DB.prepare('SELECT id,name,starts_on,ends_on,is_current,status FROM academic_years WHERE organization_id=?1 ORDER BY starts_on DESC,name').bind(auth.organizationId).all();return Response.json({academicYears:rows.results},{headers:{'cache-control':'private, no-store'}});}
+export async function POST(request:Request){const auth=await access(request);if(auth instanceof Response)return auth;const body=await request.json().catch(()=>null) as Record<string,unknown>|null,name=clean(body?.name),startsOn=clean(body?.startsOn,10),endsOn=clean(body?.endsOn,10),isCurrent=checked(body?.isCurrent);if(!name||!validDate(startsOn)||!validDate(endsOn)||startsOn>=endsOn)return Response.json({error:'Enter a valid name and date range.'},{status:400});const id=crypto.randomUUID(),statements=[];
+ if(isCurrent)statements.push(env.DB.prepare('UPDATE academic_years SET is_current=0,updated_at=unixepoch()*1000 WHERE organization_id=?1').bind(auth.organizationId));
+ statements.push(env.DB.prepare("INSERT INTO academic_years(id,organization_id,name,starts_on,ends_on,is_current,status) VALUES(?1,?2,?3,?4,?5,?6,'active')").bind(id,auth.organizationId,name,startsOn,endsOn,isCurrent?1:0),env.DB.prepare("INSERT INTO audit_logs(id,organization_id,actor_user_id,action,entity_type,entity_id,outcome) VALUES(?1,?2,?3,'academic_year.create','academic_year',?4,'success')").bind(crypto.randomUUID(),auth.organizationId,auth.userId,id));try{await env.DB.batch(statements);return Response.json({ok:true,id});}catch{return Response.json({error:'This academic year could not be created. Check for a duplicate name.'},{status:409});}}
+export async function PUT(request:Request){return change(request,'set_current');}
+export async function PATCH(request:Request){return change(request);}
+async function change(request:Request,forcedAction?:string){const auth=await access(request);if(auth instanceof Response)return auth;const body=await request.json().catch(()=>null) as Record<string,unknown>|null,id=clean(body?.academicYearId),action=forcedAction||clean(body?.action),year=await env.DB.prepare('SELECT id,is_current,status FROM academic_years WHERE id=?1 AND organization_id=?2').bind(id,auth.organizationId).first<{id:string;is_current:number;status:string}>();if(!year)return Response.json({error:'Academic year not found.'},{status:404});const statements=[];
+ if(action==='set_current'){statements.push(env.DB.prepare('UPDATE academic_years SET is_current=0,updated_at=unixepoch()*1000 WHERE organization_id=?1').bind(auth.organizationId),env.DB.prepare("UPDATE academic_years SET is_current=1,status='active',updated_at=unixepoch()*1000 WHERE id=?1 AND organization_id=?2").bind(id,auth.organizationId));}
+ else if(action==='activate'||action==='deactivate'){if(action==='deactivate'&&year.is_current)return Response.json({error:'Set another session as current before deactivating this one.'},{status:409});statements.push(env.DB.prepare("UPDATE academic_years SET status=?3,updated_at=unixepoch()*1000 WHERE id=?1 AND organization_id=?2 AND (?3='active' OR is_current=0)").bind(id,auth.organizationId,action==='activate'?'active':'closed'));}
+ else if(action==='edit'){const name=clean(body?.name),startsOn=clean(body?.startsOn,10),endsOn=clean(body?.endsOn,10);if(!name||!validDate(startsOn)||!validDate(endsOn)||startsOn>=endsOn)return Response.json({error:'Enter a valid name and date range.'},{status:400});const outside=await env.DB.prepare('SELECT id FROM academic_terms WHERE academic_year_id=?1 AND (starts_on<?2 OR ends_on>?3) LIMIT 1').bind(id,startsOn,endsOn).first();if(outside)return Response.json({error:'The date range must include all terms already linked to this session.'},{status:409});statements.push(env.DB.prepare('UPDATE academic_years SET name=?3,starts_on=?4,ends_on=?5,updated_at=unixepoch()*1000 WHERE id=?1 AND organization_id=?2').bind(id,auth.organizationId,name,startsOn,endsOn));}
+ else return Response.json({error:'Select a valid academic-year action.'},{status:400});
+ statements.push(env.DB.prepare("INSERT INTO audit_logs(id,organization_id,actor_user_id,action,entity_type,entity_id,outcome) VALUES(?1,?2,?3,?4,'academic_year',?5,'success')").bind(crypto.randomUUID(),auth.organizationId,auth.userId,`academic_year.${action}`,id));try{await env.DB.batch(statements);return Response.json({ok:true});}catch{return Response.json({error:'The session could not be updated. Check its name and linked records.'},{status:409});}}
+export async function DELETE(request:Request){const auth=await access(request);if(auth instanceof Response)return auth;const body=await request.json().catch(()=>null) as Record<string,unknown>|null,id=clean(body?.academicYearId),year=await env.DB.prepare('SELECT id,is_current FROM academic_years WHERE id=?1 AND organization_id=?2').bind(id,auth.organizationId).first<{id:string;is_current:number}>();if(!year)return Response.json({error:'Academic year not found.'},{status:404});if(year.is_current)return Response.json({error:'Set another session as current before deleting this one.'},{status:409});
+ if(body?.removeDemo===true){if(!auth.organizationWide||!await env.DB.prepare("SELECT 1 ok FROM membership_roles mr JOIN roles r ON r.id=mr.role_id WHERE mr.membership_id=?1 AND r.organization_id=?2 AND r.key='super_administrator'").bind(auth.membershipId,auth.organizationId).first())return Response.json({error:'Super Administrator access is required to remove the fictional demo setup.'},{status:403});const result=await removeDemoSession(env.DB,auth.organizationId,auth.userId,id,auth.membershipId);return Response.json(result,{status:result.ok?200:409});}
+ const removable=await env.DB.prepare(`SELECT id FROM academic_years WHERE id=?1 AND organization_id=?2 AND is_current=0 AND ${academicYearUnreferenced}`).bind(id,auth.organizationId).first();if(!removable)return Response.json({error:'This session is linked to school records and cannot be deleted. Deactivate it instead to preserve history.'},{status:409});
+ try{const results=await env.DB.batch([env.DB.prepare(`DELETE FROM academic_years WHERE id=?1 AND organization_id=?2 AND is_current=0 AND ${academicYearUnreferenced}`).bind(id,auth.organizationId),env.DB.prepare("INSERT INTO audit_logs(id,organization_id,actor_user_id,action,entity_type,entity_id,outcome) SELECT ?1,?2,?3,'academic_year.delete','academic_year',?4,'success' WHERE changes()=1").bind(crypto.randomUUID(),auth.organizationId,auth.userId,id)]);if(!results[0].meta.changes)return Response.json({error:'The session changed or acquired linked records. Refresh and try again.'},{status:409});return Response.json({ok:true});}catch{return Response.json({error:'This session has linked school records and cannot be deleted. Deactivate it instead.'},{status:409});}}

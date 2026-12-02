@@ -1,0 +1,20 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {currentAttendanceLocation} from '../lib/device-location';
+import {defaultGeofence,type Geofence} from '../lib/attendance-geofence';
+export default function GeofenceSettings({campusId}:{campusId:string}){
+ const [policy,setPolicy]=useState<Geofence>(defaultGeofence),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ const endpoint='/api/biometrics/geofence?campusId='+encodeURIComponent(campusId);
+ useEffect(()=>{let active=true;fetch(endpoint,{cache:'no-store'}).then(async r=>{const d=await r.json();if(active){if(r.ok)setPolicy(d);else setMessage(d.error);}}).catch(()=>active&&setMessage('Could not load campus location settings.'));return()=>{active=false;};},[endpoint]);
+ const update=(key:string,value:unknown)=>setPolicy(p=>({...p,[key]:value,...(['latitude','longitude','radius','maxAccuracy'].includes(key)?{verified:false}:{})}));
+ return <form className="config-card biometric-action-card" style={{gridColumn:'1 / -1',width:'100%'}} onSubmit={async e=>{e.preventDefault();setBusy(true);try{const r=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({policy})});const d=await r.json();setMessage(r.ok?'Campus location settings saved.':d.error);}catch{setMessage('Connection failed. Settings were not confirmed saved.');}finally{setBusy(false);}}}>
+ <h2>Personal-device campus location</h2><p>First save the verified campus pin in Test mode. Test at the gate, classrooms and boundary using staff phones. Enable enforcement only after confirming the radius. Location is requested only during a scan, never continuously.</p>
+ <label>Mode<select value={policy.mode} onChange={e=>update('mode',e.target.value)}><option value="off">Off — location is not checked</option><option value="test">Test — record checks without blocking attendance</option><option value="enforce">Enforce — require campus location and face scan</option></select></label>
+ <div className="biometric-field-grid">{([['latitude','Campus latitude',-90,90],['longitude','Campus longitude',-180,180],['radius','Allowed radius (metres)',25,1000],['maxAccuracy','Maximum location uncertainty (metres)',5,100]] as const).map(([key,label,min,max])=><label key={key}>{label}<input type="number" step={key==='latitude'||key==='longitude'?'any':'1'} min={min} max={max} value={policy[key]} required onChange={e=>update(key,Number(e.target.value))}/></label>)}</div>
+ <button type="button" disabled={busy} onClick={async()=>{setBusy(true);try{const p=await currentAttendanceLocation();setPolicy(v=>({...v,latitude:p.latitude,longitude:p.longitude,verified:false}));setMessage(`Current position filled in (±${Math.round(p.accuracy)} m). Use this as the campus pin only if you are physically at the school.`);}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}}}>Use my current position as campus pin</button>
+ <a href={`https://www.google.com/maps?q=${policy.latitude},${policy.longitude}`} target="_blank" rel="noreferrer">Check pin on map</a>
+ <label><input type="checkbox" checked={policy.verified} onChange={e=>update('verified',e.target.checked)}/>I verified this campus pin and tested this radius on school grounds.</label>
+ <button className="primary" disabled={busy}>Save campus location settings</button>
+ <button type="button" disabled={busy} onClick={async()=>{setBusy(true);try{const location=await currentAttendanceLocation();const r=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'test',location})});const d=await r.json();setMessage(r.ok?(d.ok?`Inside saved boundary: ${d.distance} m from pin, ±${d.accuracy} m. No attendance marked.`:d.error):d.error);}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}}}>Test my location — no attendance</button>
+ <p role="status">{message}</p><p>Enforcement blocks the ordinary personal time-entry form. The office can record exceptions in Staff Attendance with a recorded reason. GPS can be spoofed; this adds a location check rather than guaranteeing physical presence.</p></form>;
+}

@@ -1,0 +1,102 @@
+.payroll-payment-modes{display:flex;gap:8px;padding:12px 14px;border-bottom:1px solid #30294b;background:#101326}
+.payroll-payment-modes button{min-height:38px;padding:8px 13px;border:1px solid #39304f;border-radius:8px;background:#171a31;color:#c7c1df;font-weight:800;cursor:pointer}
+.payroll-payment-modes button.active{border-color:#7253e7;background:#5942d8;color:#fff}
+.payroll-balance-register,.payroll-publication-table,.collective-payment-table{overflow:auto;border:1px solid #30294b;border-radius:10px;background:#0e1122}
+.payroll-balance-register .ledger-row{min-width:780px;grid-template-columns:minmax(190px,1.4fr) minmax(150px,1fr) repeat(3,minmax(115px,.7fr)) 74px}
+.payroll-balance-register .ledger-row.head,.payroll-balance-register .ledger-row.balance-history-head{background:#17162f;color:#aaa2d0}
+.payroll-balance-register .pay-history-action{width:36px;height:36px;padding:0;display:grid;place-items:center;border:1px solid #514477;border-radius:8px;background:#29214d;color:#fff;font-size:17px}
+.payroll-publish-workspace>header{align-items:flex-start}
+.payroll-publish-workspace .payroll-publish-actions{display:flex;gap:8px;flex-wrap:wrap}
+.payroll-publish-actions button,.collective-payment-form>button{min-height:40px;padding:9px 14px;border:1px solid #7456ca;border-radius:8px;background:#4937c8;color:#fff;font-weight:850;cursor:pointer}
+.payroll-publish-actions button:disabled,.collective-payment-form>button:disabled{opacity:.48;cursor:not-allowed}
+.payroll-publish-period{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid #30294b;background:#101326;color:#eeeaf7}
+.payroll-publish-period span{flex:1;font-weight:750}
+.payroll-publication-table .payslip-row{grid-template-columns:48px minmax(170px,1.25fr) minmax(160px,1fr) minmax(105px,.7fr) minmax(110px,.65fr) minmax(170px,1fr) 76px;min-width:1040px}
+.payroll-publication-table .payroll-status.published{background:#17463d;color:#a3f0d3}
+.payroll-publication-table .payslip-row>span:nth-child(2),.payroll-publication-table .payslip-row>span:nth-child(3),.payroll-publication-table .payslip-row>span:nth-child(6){display:grid;gap:3px}
+.collective-payroll-payment{padding:16px;border-top:1px solid #30294b}
+.collective-payroll-payment>header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.collective-payroll-payment>header p{max-width:650px;color:#aaa2d0}
+.collective-payment-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px;margin-bottom:12px;border:1px solid #30294b;border-radius:10px;background:#101326}
+.collective-payment-filters label,.collective-payment-form label{display:grid;gap:6px;color:#c8c2de;font-size:14px;font-weight:700}
+.collective-payment-filters select,.collective-payment-form input,.collective-payment-form select,.collective-payment-form textarea,.collective-payment-row input[type=number]{width:100%;min-width:90px;min-height:38px;padding:8px 10px;border:1px solid #39304f;border-radius:8px;background:#090c1c;color:#fff}
+.collective-payment-row{display:grid;grid-template-columns:38px minmax(160px,1.2fr) minmax(120px,.8fr) minmax(155px,1fr) repeat(4,minmax(100px,.65fr)) minmax(120px,.8fr);gap:10px;align-items:center;min-width:1260px;padding:11px 13px;border-top:1px solid #292442;color:#eeeaf7}
+.collective-payment-row.head{position:sticky;top:0;z-index:1;border-top:0;background:#17162f;color:#aaa2d0;font-size:12px;font-weight:800;text-transform:uppercase}
+.collective-payment-row>span:nth-child(2),.collective-payment-row>span:nth-child(4){display:grid;gap:3px}
+.collective-payment-row small{color:#aaa2d0}
+.collective-payment-row input[type=checkbox]{width:17px;height:17px;accent-color:#7253e7}
+.collective-payment-row input[type=number]:disabled{opacity:.52}
+.collective-payment-empty{padding:22px;color:#aaa2d0;text-align:center}
+.collective-payment-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px;padding:15px;border:1px solid #30294b;border-radius:10px;background:#101326}
+.collective-payment-form label:nth-child(4){grid-column:span 2}
+.collective-payment-form textarea{min-height:42px;resize:vertical}
+.collective-payment-total{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #39304f;border-radius:8px;background:#171a31;color:#eeeaf7}
+.loan-advance-workspace{padding:18px;color:#eeeaf7}
+.loan-advance-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:16px}
+.loan-advance-heading h2{margin:0;font-size:22px;color:#fff}
+.loan-advance-heading p{margin:5px 0 0;color:#aaa2d0}
+.loan-advance-heading>button,.loan-advance-action{min-height:40px;padding:9px 14px;border:1px solid #7456ca;border-radius:8px;background:#4937c8;color:#fff;font-weight:850;cursor:pointer}
+.loan-advance-tabs{display:flex;gap:8px;border-bottom:1px solid #39304f;margin-bottom:14px}
+.loan-advance-tabs button{min-width:110px;padding:11px 16px;border:0;border-bottom:3px solid transparent;background:transparent;color:#c8c2de;font-size:15px;font-weight:800;cursor:pointer}
+.loan-advance-tabs button.active{border-bottom-color:#8b6cff;color:#fff}
+.loan-advance-register{border:1px solid #39304f;border-radius:10px;background:#0e1122;overflow:hidden}
+.loan-advance-table-scroll{overflow-x:auto}
+.loan-advance-table-row{display:grid;grid-template-columns:30px 40px minmax(115px,.9fr) minmax(120px,1fr) minmax(90px,.8fr) minmax(85px,.7fr) minmax(100px,.8fr) minmax(115px,.8fr) minmax(220px,1.8fr);gap:8px;align-items:center;min-width:1030px;min-height:58px;padding:9px 12px;border-top:1px solid #292442;color:#eeeaf7}
+.loan-advance-table-row.head{position:sticky;top:0;z-index:1;min-height:48px;border-top:0;background:#19273a;color:#fff;font-size:12px;font-weight:850;text-transform:uppercase}
+.loan-advance-table-row>span,.loan-advance-table-row>b{min-width:0;overflow-wrap:anywhere}
+.loan-advance-table-row>strong{text-align:right;color:#fff}
+.loan-advance-table-row.expanded{background:#14172a}
+.loan-advance-expand{width:27px;height:27px;border:0;border-radius:3px;background:#e52a35;color:white;font-size:20px;line-height:1;cursor:pointer}
+.loan-advance-action{min-height:32px;padding:3px 9px}
+.loan-advance-row-actions{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.loan-advance-row-actions button{display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;min-height:32px;padding:0;border:1px solid #4a3e75;border-radius:7px;background:#29214d;color:#fff;cursor:pointer;transition:transform .12s ease,filter .12s ease}
+.loan-advance-row-actions button:hover{filter:brightness(1.18);transform:translateY(-1px)}
+.loan-advance-row-actions button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.loan-advance-row-actions button.view{border-color:#3c6b93;background:#1e3d59}
+.loan-advance-row-actions button.add{border-color:#7456ca;background:#4937c8}
+.loan-advance-row-actions button.repay{border-color:#27836c;background:#165e4d;color:#e0fff3}
+.loan-advance-row-actions button.edit{border-color:#9a7328;background:#5c4518;color:#fff1c4}
+.loan-advance-row-actions button.delete{border-color:#80364b;background:#542039;color:#ffdce4}
+.loan-advance-row-actions button:disabled{opacity:.48;cursor:not-allowed}
+.loan-advance-details{padding:12px 16px 14px 56px;border-top:1px solid #30294b;background:#101326}
+.loan-advance-details article{display:grid;grid-template-columns:minmax(170px,1.2fr) repeat(3,minmax(130px,.8fr));gap:12px;align-items:center;padding:12px;border:1px solid #39304f;border-radius:9px;background:#15172a;margin-bottom:8px}
+.loan-advance-details article:last-child{margin-bottom:0}
+.loan-advance-details article>div,.loan-advance-details article>span{display:grid;gap:4px}
+.loan-advance-payment-history{grid-column:1/-1;display:grid;gap:7px;padding:10px 12px;border:1px solid #39304f;border-radius:8px;background:#101326}
+.loan-advance-payment-history>div{display:grid;grid-template-columns:1fr auto minmax(130px,.6fr);gap:12px;align-items:center;padding:6px 0;border-top:1px solid #292442}
+.loan-advance-record-actions{grid-column:1/-1;display:flex!important;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid #30294b}
+.loan-advance-record-actions button{min-height:36px;padding:7px 12px;border:1px solid #4a3e75;border-radius:7px;background:#29214d;color:#fff;font-weight:800;cursor:pointer}
+.loan-advance-record-actions button.loan-advance-pay{border-color:#27836c;background:#165e4d;color:#e0fff3}
+.loan-advance-record-actions button.danger{border-color:#80364b;background:#542039;color:#ffdce4}
+.loan-advance-record-actions button:disabled{opacity:.48;cursor:not-allowed}
+.loan-advance-details small{color:#aaa2d0}
+.loan-advance-modal>form{width:min(70vw,1100px)!important;max-height:80vh!important;overflow:hidden!important;grid-template-rows:auto minmax(0,1fr) auto!important;padding:0!important}
+.loan-advance-modal form>header,.loan-advance-modal form>footer{position:sticky;z-index:2;padding:18px 24px;background:#10162d;border-color:#30294b}
+.loan-advance-modal form>header{top:0;border-bottom:1px solid #30294b}
+.loan-advance-modal form>header h2{margin:0;color:#fff;font-size:21px}
+.loan-advance-modal form>header p{margin:5px 0 0;color:#aaa2d0;font-size:14px}
+.loan-advance-modal form>header>button{flex:0 0 40px;width:40px;height:40px;border:1px solid #4a3e75;border-radius:9px;background:#29214d;color:#fff;font-size:28px;line-height:1;cursor:pointer}
+.loan-advance-modal .loan-advance-modal-body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:16px;padding:22px 24px;overflow:auto}
+.loan-advance-modal .loan-advance-modal-body>label:nth-of-type(1),.loan-advance-modal .loan-advance-modal-body>label:nth-of-type(2),.loan-advance-modal .loan-advance-modal-body>label:nth-of-type(3),.loan-advance-modal .loan-advance-form-grid,.loan-advance-modal .loan-advance-modal-body>label:last-child{grid-column:1/-1}
+.loan-advance-modal .loan-advance-modal-body label{display:grid;gap:7px;color:#c8c2de;font-size:14px;font-weight:700}
+.loan-advance-modal .loan-advance-modal-body input,.loan-advance-modal .loan-advance-modal-body select,.loan-advance-modal .loan-advance-modal-body textarea{width:100%;min-height:44px;padding:10px 12px;border:1px solid #39304f;border-radius:8px;background:#090c1c;color:#fff;font-size:15px}
+.loan-advance-modal .loan-advance-modal-body textarea{min-height:100px;resize:vertical}
+.loan-advance-modal .loan-advance-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.loan-advance-modal form>footer{bottom:0;justify-content:flex-end;border-top:1px solid #30294b}
+.loan-advance-modal form>footer button{min-height:42px;padding:9px 16px;border:1px solid #7456ca;border-radius:8px;background:#4937c8;color:#fff;font-weight:850;cursor:pointer}
+.loan-advance-modal form>footer button.secondary{border-color:#4a3e75;background:#29214d}
+.tms-dashboard .payroll-workspace>header>nav{display:flex;flex:1;min-width:0;gap:9px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:4px 2px}
+.tms-dashboard .payroll-workspace>header>nav button.payroll-main-tab{flex:1 0 auto;min-height:44px;padding:10px 14px;border:1px solid transparent;border-radius:9px;color:#fff;font-size:14px;font-weight:800;white-space:nowrap;transition:transform .15s ease,filter .15s ease}
+.tms-dashboard .payroll-workspace>header>nav button.payroll-main-tab:hover{filter:brightness(1.14);transform:translateY(-1px)}
+.tms-dashboard .payroll-workspace>header>nav button.payroll-main-tab.active{border-color:#fff7;box-shadow:0 0 0 2px #fff2,0 5px 14px #0004;color:#fff}
+.tms-dashboard .payroll-workspace>header>nav .payroll-tab-balance{background:#176c91}
+.tms-dashboard .payroll-workspace>header>nav .payroll-tab-create{background:#16836f}
+.tms-dashboard .payroll-workspace>header>nav .payroll-tab-publish{background:#a66b13}
+.tms-dashboard .payroll-workspace>header>nav .payroll-tab-payments{background:#5847bd}
+.tms-dashboard .payroll-workspace>header>nav .payroll-tab-advances{background:#ad4f27}
+.tms-dashboard .payroll-workspace>header>nav .payroll-tab-deductions{background:#9a3f5c}
+.tms-dashboard .payroll-workspace>header>select{flex:0 0 230px;max-width:28vw}
+@media(max-width:700px){.loan-advance-heading{align-items:stretch;flex-direction:column}.loan-advance-heading>button{width:100%}.loan-advance-modal{padding:10px!important}.loan-advance-modal>form{width:100%!important;max-height:90vh!important}.loan-advance-modal .loan-advance-modal-body{grid-template-columns:1fr;padding:16px}.loan-advance-modal .loan-advance-form-grid{grid-template-columns:1fr}.loan-advance-details{padding:10px}.loan-advance-details article{grid-template-columns:1fr 1fr}.loan-advance-details .ledger-action{grid-column:1/-1}}
+@media(max-width:900px){.tms-dashboard .payroll-workspace>header{align-items:stretch;flex-direction:column}.tms-dashboard .payroll-workspace>header>select{flex:0 0 auto;max-width:none;width:100%}.tms-dashboard .payroll-workspace>header>nav button.payroll-main-tab{flex:0 0 auto}}
+@media(max-width:900px){.collective-payment-filters{grid-template-columns:1fr}.collective-payment-form{grid-template-columns:repeat(2,minmax(0,1fr))}.collective-payment-form label:nth-child(4){grid-column:1/-1}}
+@media(max-width:600px){.payroll-payment-modes{flex-direction:column}.payroll-payment-modes button{width:100%}.payroll-publish-workspace>header{display:grid}.payroll-publish-actions{width:100%}.payroll-publish-actions button{flex:1}.collective-payment-form{grid-template-columns:1fr}.collective-payment-form label:nth-child(4){grid-column:auto}}

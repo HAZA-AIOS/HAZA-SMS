@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+function fixture(){const host={setTimeout:()=>1,clearTimeout:()=>{}};const scripts=[];const document={createElement:()=>({remove(){this.removed=true;}}),head:{appendChild:s=>scripts.push(s)}};const exports={};new Function('window','document','exports',ts.transpile(readFileSync(new URL('../lib/face-model-loader.ts',import.meta.url),'utf8'),{module:ts.ModuleKind.CommonJS}))(host,document,exports);return{host,scripts,...exports};}
+test('face model loader shares one local script request across capture screens',async()=>{const f=fixture();const a=f.loadFaceApi(),b=f.loadFaceApi();assert.equal(a,b);assert.equal(f.scripts.length,1);assert.equal(f.scripts[0].src,'/vendor/face-api-1.7.15.js');f.host.faceapi={nets:{}};f.scripts[0].onload();assert.equal(await a,f.host.faceapi);assert.equal(await f.loadFaceApi(),f.host.faceapi);});
+test('failed face library request can be retried without stale rejected import cache',async()=>{const f=fixture();const a=f.loadFaceApi();f.scripts[0].onerror();await assert.rejects(a,/Check your internet connection/);assert.equal(f.scripts[0].removed,true);const b=f.loadFaceApi();assert.equal(f.scripts.length,2);f.host.faceapi={nets:{}};f.scripts[1].onload();await b;});
+test('vendored browser library is exactly the installed upstream build',()=>{const root=new URL('../',import.meta.url);assert.deepEqual(readFileSync(new URL('public/vendor/face-api-1.7.15.js',root)),readFileSync(new URL('node_modules/@vladmandic/face-api/dist/face-api.js',root)));});

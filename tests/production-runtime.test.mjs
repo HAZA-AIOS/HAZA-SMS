@@ -9,10 +9,11 @@ const url = source => 'data:text/javascript;base64,'+Buffer.from(stripTypeScript
 
 test('health preserves independent service results and contains failures',async()=>{
  globalThis.__healthEnv={DB:{prepare:()=>({first:async()=>({ready:1})})},BUCKET:{head:async()=>null}};
- const api=await import(url(read('app/api/health/route.ts').replace('import { env } from "cloudflare:workers";','const env=globalThis.__healthEnv;')));
+ const api=await import(url(read('app/api/health/route.ts').replace('import { env } from "cloudflare:workers";','const env=globalThis.__healthEnv;').replace('import { LMS_ACCEPTANCE_STATUS, RELEASE_CHANNEL, RELEASE_VERSION } from "../../../lib/release";','const LMS_ACCEPTANCE_STATUS="pending-school-acceptance";const RELEASE_CHANNEL="general-availability",RELEASE_VERSION="1.0.0";')));
  let response=await api.GET();assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
  globalThis.__healthEnv.DB.prepare=()=>({first:async()=>{throw Error('private database details')}});
  response=await api.GET();assert.equal(response.status,503);let data=await response.json();assert.deepEqual(data.checks,{application:true,database:false,storage:true});assert.ok(!JSON.stringify(data).includes('private'));
+ assert.equal(data.release,'1.0.0');assert.equal(data.channel,'general-availability');
  globalThis.__healthEnv.DB.prepare=()=>({first:async()=>({ready:1})});
  globalThis.__healthEnv.BUCKET.head=async()=>{throw Error('storage failure')};
  data=await (await api.GET()).json();assert.deepEqual(data.checks,{application:true,database:true,storage:false});
@@ -34,7 +35,7 @@ test('backup snapshots cover current school tables, isolate tenants, and verify 
  const snapshot=JSON.parse(stored);assert.equal(snapshot.manifest.version,2);assert.equal(snapshot.manifest.fileBytesIncluded,false);assert.equal(snapshot.tables.number_sequences[0].next_value,27);assert.equal(snapshot.tables.number_sequences.length,1);assert.equal(snapshot.tables.organizations.length,1);
  for(const {name} of db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()){
   const scoped=db.prepare(`PRAGMA table_info(${name})`).all().some(c=>c.name==='organization_id');
-  if(scoped&&!['backup_runs','rate_limits'].includes(name))assert.ok(snapshot.manifest.tables.includes(name),`Missing table: ${name}`);
+  if(scoped&&!['backup_runs','rate_limits','managed_account_sessions','operational_cleanup_authorizations'].includes(name))assert.ok(snapshot.manifest.tables.includes(name),`Missing table: ${name}`);
  }
  for(const table of ['campus_memberships','membership_roles','role_permissions','student_guardians','assignment_resources'])assert.ok(snapshot.manifest.tables.includes(table));
  assert.equal(metadata.sha256,createHash('sha256').update(stored).digest('hex'));
