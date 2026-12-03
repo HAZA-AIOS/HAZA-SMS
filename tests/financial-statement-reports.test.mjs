@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {setup,read,load} from './support/assessment-fixture.mjs';
 
@@ -87,4 +88,10 @@ test('financial books use the selected campus, voucher status, date range and re
   assert.equal(position.find(x=>x.account==='Registered fixed assets at cost').amount,100);
   assert.equal(position.find(x=>x.account.startsWith('Accumulated depreciation')).amount,-20);
   assert.equal((await select('financial.balance','')).find(x=>x.campus==='School-wide'&&x.account==='Registered fixed assets at cost').amount,15);
+});
+
+
+test('financial reports and budget selectors fit the production compound SELECT limit',()=>{
+  const queries=[...financialReports,{key:'budget heads',sql:financialBudgetHeadsSql}].map(({key,sql})=>({key,sql}));
+  execFileSync('python',['tests/fixtures/financial-report-limits.py'],{input:JSON.stringify(queries),cwd:new URL('..',import.meta.url)});
 });
