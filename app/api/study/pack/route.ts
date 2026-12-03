@@ -1,3 +1,4 @@
+import {studyFileInfo} from "../../../../lib/study-file-info";
 import {env} from "cloudflare:workers";
 import {zipSync} from "fflate";
 import {actor,staff,error,fileResponse} from "../../../../lib/study-access";
@@ -19,7 +20,7 @@ export async function GET(request:Request){
     if(!pdf)return error("A worksheet file is unavailable.",404);
     total+=pdf.byteLength;
     if(total>16*1024*1024)return error("Split these worksheets into smaller packs.",413);
-    files[(index+1)+" - "+s.title.replace(/[^\p{L}\p{N} -]/gu," ").slice(0,80)+".pdf"]=pdf;
+    files[(index+1)+" - "+studyFileInfo(s.pilot?"worksheet.pdf":s.file_key,s.title.replace(/[^\p{L}\p{N} -]/gu," ").slice(0,80)).name]=pdf;
   }
   return fileResponse(new Uint8Array(zipSync(files,{level:0})),"application/zip","worksheet-pack.zip");
 }

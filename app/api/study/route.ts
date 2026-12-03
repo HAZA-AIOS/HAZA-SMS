@@ -1,3 +1,4 @@
+import type {ReadableStream as WorkerStream} from "@cloudflare/workers-types";
 import {env} from "cloudflare:workers";
 import {actor,writer,children,childFor,staff,campusIds,campusOK,checkFile,error,json,page,PAGE,offsetOf,textValue,targetFrom,verifiedTarget,rosterSQL,rosterBindings} from "../../../lib/study-access";
 import {catalog} from "../../../lib/study-worksheets";
@@ -39,19 +40,19 @@ export async function GET(request:Request) {
 export async function POST(request:Request) {
   const who=await writer(request,"upload"); if(who instanceof Response)return who;
   if(who.role!=="manager")return error("Library management permission is required.",403);
-  if(Number(request.headers.get("content-length"))>21*1024*1024)return error("Select PDFs of up to 10 MB each.",413);
-  const f=await request.formData().catch(()=>null); if(!f)return error("Choose a worksheet PDF.");
+  if(Number(request.headers.get("content-length"))>51*1024*1024)return error("Select files of up to 25 MB each.",413);
+  const f=await request.formData().catch(()=>null); if(!f)return error("Choose a worksheet file.");
   const title=textValue(f.get("title")),course=textValue(f.get("course")),chapter=textValue(f.get("chapter")),skill=textValue(f.get("skill")),level=textValue(f.get("level"),80),language=textValue(f.get("language"),60);
   const grade=textValue(f.get("gradeId"),80), campus=textValue(f.get("campusId"),80), audience=textValue(f.get("audience")),pages=Number(f.get("pageCount")||1);
   if(!title||!course||!chapter||!skill||!level||!language||!["students","teachers"].includes(audience)||!Number.isInteger(pages)||pages<1||pages>1000)return error("Enter the worksheet details and a valid page count.");
   if(campus?!campusOK(who.auth,campus):!who.auth.organizationWide)return error("Choose a permitted campus.",403);
   if(grade&&!await env.DB.prepare("SELECT id FROM grade_levels WHERE id=? AND organization_id=? AND status='active'").bind(grade,who.auth.organizationId).first())return error("Choose an active grade.");
-  const file=await checkFile(f.get("file")), rawKey=f.get("key"), key=await checkFile(rawKey);
-  if(!file || (rawKey instanceof File && rawKey.size>0 && !key))return error("Upload a valid PDF of up to 10 MB for each file.");
-  const id=crypto.randomUUID(), prefix="organizations/"+who.auth.organizationId+"/study/"+id+"/",pdf=prefix+"worksheet.pdf",answer=key?prefix+"teacher-key.pdf":null;
+  const file=await checkFile(f.get("file"),"any"), rawKey=f.get("key"), key=await checkFile(rawKey,"any");
+  if(!file || (rawKey instanceof File && rawKey.size>0 && !key))return error("Choose nonempty files of up to 25 MB each.");
+  const id=crypto.randomUUID(), prefix="organizations/"+who.auth.organizationId+"/study/"+id+"/",pdf=prefix+"worksheet-"+encodeURIComponent(file.name.replace(/[\/\\\x00-\x1f]/g,"_").slice(-180)||"file"),answer=key?prefix+"teacher-key-"+encodeURIComponent(key.name.replace(/[\/\\\x00-\x1f]/g,"_").slice(-180)||"file"):null;
   try {
-    await env.BUCKET.put(pdf,await file.arrayBuffer());
-    if(key&&answer)await env.BUCKET.put(answer,await key.arrayBuffer());
+    await env.BUCKET.put(pdf,file.stream() as unknown as WorkerStream,{httpMetadata:{contentType:file.type||"application/octet-stream"}});
+    if(key&&answer)await env.BUCKET.put(answer,key.stream() as unknown as WorkerStream,{httpMetadata:{contentType:key.type||"application/octet-stream"}});
     await env.DB.prepare("INSERT INTO study_worksheets(id,organization_id,campus_id,grade_id,title,course,chapter,skill,level,language,audience,pages,file_key,answer_key,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,who.auth.organizationId,campus||null,grade||null,title,course,chapter,skill,level,language,audience,pages,pdf,answer,who.auth.userId,Date.now()).run();
   } catch(e) {await env.BUCKET.delete(answer?[pdf,answer]:[pdf]);throw e;}
   return json({id},201);
