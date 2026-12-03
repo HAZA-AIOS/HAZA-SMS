@@ -35,6 +35,7 @@ export default function ParentWorkspace({mode}:{mode:'overview'|'attendance'|'ti
    <h2>Homework &amp; assignments</h2>
    {data.assignments.length===0?<p>No work has been assigned to this child.</p>:data.assignments.map(work=><article className="student-record-card" key={work.id}>
      <h3>{work.title}</h3><p>{work.kind==='homework'?'Homework':'Assignment'} · {work.subject_name}</p>
+     {work.activity_type==='study_worksheet'&&<a className="portal-activity-link" href={'?portal=dashboard&module=study&studyChild='+encodeURIComponent(child)+'&studyTask='+encodeURIComponent(String(work.id))}>Open worksheet and feedback</a>}
      <p>{work.instructions}</p><p>{work.due_at?'Due '+new Date(Number(work.due_at)).toLocaleString():'No due date'}</p>
      <strong>{work.submission_status?txt(work.submission_status).replaceAll('_',' '):'Not submitted'}</strong>
      {work.submitted_at&&<p>Submitted {new Date(Number(work.submitted_at)).toLocaleString()}</p>}

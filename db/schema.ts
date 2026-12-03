@@ -5381,3 +5381,53 @@ export const operationalCleanupAuthorizations = sqliteTable("operational_cleanup
 export const personHistoricalRecords = sqliteTable("person_historical_records", {
  id:text("id").primaryKey(),organizationId:text("organization_id").notNull().references(()=>organizations.id,{onDelete:"cascade"}),campusId:text("campus_id").notNull().references(()=>campuses.id,{onDelete:"restrict"}),studentId:text("student_id").references(()=>students.id,{onDelete:"cascade"}),staffId:text("staff_id").references(()=>staff.id,{onDelete:"cascade"}),recordType:text("record_type").notNull(),recordKey:text("record_key").notNull(),dataJson:text("data_json").notNull(),migrationBatchId:text("migration_batch_id").notNull().references(()=>migrationBatches.id,{onDelete:"restrict"}),postedBy:text("posted_by").notNull().references(()=>users.id),postedAt:integer("posted_at").notNull().default(sql`(unixepoch()*1000)`),
 },t=>[uniqueIndex("person_history_source_uq").on(t.organizationId,t.recordType,t.recordKey),index("person_history_student_idx").on(t.organizationId,t.studentId,t.recordType),index("person_history_staff_idx").on(t.organizationId,t.staffId,t.recordType),check("person_history_one_person",sql`(${t.studentId} IS NOT NULL AND ${t.staffId} IS NULL) OR (${t.staffId} IS NOT NULL AND ${t.studentId} IS NULL)`)]);
+
+export const studyWorksheets = sqliteTable("study_worksheets", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
+  campusId: text("campus_id").references(() => campuses.id),
+  gradeId: text("grade_id"),
+  title: text("title").notNull(),
+  course: text("course").notNull(),
+  chapter: text("chapter").notNull(),
+  skill: text("skill").notNull(),
+  level: text("level").notNull(),
+  language: text("language").notNull(),
+  audience: text("audience").notNull(),
+  pages: integer("pages").notNull(),
+  fileKey: text("file_key").notNull(),
+  answerKey: text("answer_key"),
+  createdBy: text("created_by").notNull().references(() => users.id),
+  createdAt: integer("created_at").notNull(),
+  archivedAt: integer("archived_at"),
+}, t => [index("study_catalog_scope_idx").on(t.organizationId, t.campusId, t.gradeId, t.archivedAt)]);
+
+export const studyTasks = sqliteTable("study_tasks", {
+  assignmentId: text("assignment_id").primaryKey().references(() => assignments.id, { onDelete: "restrict" }),
+  organizationId: text("organization_id").notNull().references(() => organizations.id),
+  worksheetId: text("worksheet_id").notNull(),
+  maxPoints: real("max_points"),
+  recipientCount: integer("recipient_count").notNull(),
+}, t => [index("study_task_sheet_idx").on(t.organizationId, t.worksheetId),
+  check("study_task_has_recipients", sql`${t.recipientCount} > 0`)]);
+
+export const studyRecipients = sqliteTable("study_recipients", {
+  assignmentId: text("assignment_id").notNull().references(() => studyTasks.assignmentId),
+  studentId: text("student_id").notNull().references(() => students.id, { onDelete: "restrict" }),
+  revision: integer("revision").notNull().default(0),
+  submissionId: text("submission_id").references(() => assignmentSubmissions.id, { onDelete: "restrict" }),
+}, t => [primaryKey({ columns: [t.assignmentId, t.studentId] }), index("study_student_tasks_idx").on(t.studentId, t.assignmentId)]);
+
+export const studyWorkEvents = sqliteTable("study_work_events", {
+  assignmentId: text("assignment_id").notNull().references(() => studyTasks.assignmentId),
+  studentId: text("student_id").notNull().references(() => students.id),
+  revision: integer("revision").notNull(),
+  actorId: text("actor_id").notNull().references(() => users.id),
+  action: text("action").notNull(),
+  submissionId: text("submission_id").notNull().references(() => assignmentSubmissions.id),
+  fileKey: text("file_key"),
+  mime: text("mime"),
+  score: real("score"),
+  feedback: text("feedback"),
+  createdAt: integer("created_at").notNull(),
+}, t => [primaryKey({ columns:[t.assignmentId,t.studentId,t.revision] }),index("study_event_file_idx").on(t.submissionId,t.action)]);

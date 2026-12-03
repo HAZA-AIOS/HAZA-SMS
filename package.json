@@ -26,6 +26,7 @@
     "@vladmandic/face-api": "^1.7.15",
     "aos": "^2.3.4",
     "drizzle-orm": "0.45.2",
+    "fflate": "0.7.4",
     "next": "16.2.6",
     "pdfjs-dist": "6.3.289",
     "qrcode": "^1.5.4",

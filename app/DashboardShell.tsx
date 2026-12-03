@@ -34,6 +34,7 @@ import type { PublicContentData } from "./PublicContentPanel";
 import type { StudentPersonalProfile } from "../lib/student-personal-profile";
 import { studentText } from "../lib/student-ui-language";
 
+const StudyPanel = lazy(() => import("./StudyPanel"));
 const LessonPlanPrintLauncher = lazy(() => import("./LessonPlanPrintLauncher"));
 const StaffPersonalProfileForm = lazy(() => import("./StaffPersonalProfileForm"));
 const StudentPersonalProfileForm = lazy(() => import("./StudentPersonalProfileForm"));
@@ -103,6 +104,7 @@ const navigation = [
   ["🎥", "Live Classes"],
   ["🏅", "Examinations"],
   ["📖", "Learning"],
+  ["📚", "Study"],
   ["📘", "Homework"],
   ["📝", "Assignments"],
   ["💰", "Fees"],
@@ -120,7 +122,7 @@ const navigation = [
 const navigationCategories = [
   {title: "Main", modules: ["Home", "My Portal"]},
   {title: "Students", modules: ["Admissions", "Students", "Promotions"]},
-  {title: "Academics & Learning", modules: ["Academics", "Student Attendance", "Timetable", "Live Classes", "Examinations", "Learning", "Homework", "Assignments"]},
+  {title: "Academics & Learning", modules: ["Academics", "Student Attendance", "Timetable", "Live Classes", "Examinations", "Learning", "Study", "Homework", "Assignments"]},
   {title: "Fees & Finance", modules: ["Fees", "Accounts", "Expenses"]},
   {title: "Staff & Payroll", modules: ["Staff", "Teachers", "Staff Attendance", "Biometrics", "Payroll"]},
   {title: "Communication", modules: ["Communication"]},
@@ -463,6 +465,7 @@ export default function DashboardShell({
       canViewTimetable && "Timetable",
       canViewExaminations && "Examinations",
       canViewLearning && "Learning",
+      (canViewLearning || canViewAssignments) && "Study",
       canViewAssignments && "Homework",
       canViewAssignments && "Assignments",
       canViewFees && "Fees",
@@ -1068,6 +1071,8 @@ export default function DashboardShell({
             personalParent ? <ParentWorkspace mode="examinations"/> : personalStudent ? <StudentRecordPanel language={studentLanguage} mode="examinations"/> : <ExaminationSchedulePanel />
           ) : activeView === "Learning" && canViewLearning ? (
             personalParent ? <ParentWorkspace mode="learning"/> : personalStudent ? <StudentLearningPanel /> : <LearningPanel />
+          ) : activeView === "Study" && (canViewLearning || canViewAssignments) ? (
+            <StudyPanel key={activeCampusId || "all"}/>
           ) : activeView === "Homework" && canViewAssignments ? (
             <HomeworkAssignmentsPanel key="homework" kind="homework" />
           ) : activeView === "Assignments" && canViewAssignments ? (

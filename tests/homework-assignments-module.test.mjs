@@ -68,8 +68,11 @@ test("assignment register provides complete CRUD and auditing", async () => {
   assert.match(panel, /title="View"/);
   assert.match(panel, /title="Edit"/);
   assert.match(panel, /title="Delete"/);
-  assert.match(panel, /role="dialog"/);
-  assert.match(panel, /homework-modal-body/);
+  const dialog = await read("app/StudyForms.tsx");
+  assert.match(panel, /<StudyDialog title=/);
+  assert.match(dialog, /<dialog[^>]+aria-labelledby=/);
+  assert.match(dialog, /className="study-dialog-body"/);
+  assert.match(dialog, /aria-label=\{'Close '/);
 });
 
 test("assignment target selectors load school-wide classes and reset dependent choices", async () => {
