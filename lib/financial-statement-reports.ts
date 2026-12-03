@@ -21,22 +21,24 @@ const categoryKind=(code:string,name:string,side:"Income"|"Expense")=>{
   const either=(list:string)=>`(${normalized(code)} IN (${list}) OR ${normalized(name)} IN (${list}))`;
   return `CASE WHEN ${either(asset)} THEN 'Investing' WHEN ${either(financing)} THEN 'Financing' ELSE '${side}' END`;
 };
-const operatingHeads=`
-  SELECT 'fees.collected' key,'Fee collections' name,'Income' category
-  UNION ALL SELECT 'payroll.paid','Salary payments','Expense'
-  UNION ALL SELECT 'income-category:'||x.code,x.name,${categoryKind('x.code','x.name','Income')} FROM income_categories x WHERE x.organization_id=?1
+const operatingHeadTables=` , fixed_heads(key,name,category) AS (VALUES
+  ('fees.collected','Fee collections','Income'),('payroll.paid','Salary payments','Expense')),
+  income_heads(key,name,category) AS MATERIALIZED (SELECT 'income-category:'||x.code,x.name,${categoryKind('x.code','x.name','Income')} FROM income_categories x WHERE x.organization_id=?1
   UNION ALL SELECT DISTINCT 'income-category:'||i.income_type,i.income_type,${categoryKind('i.income_type','i.income_type','Income')}
     FROM income_entries i JOIN scope c ON c.id=i.campus_id
     WHERE i.organization_id=?1 AND i.status='posted' AND NOT EXISTS(SELECT 1 FROM income_categories x WHERE x.organization_id=?1 AND x.code=i.income_type)
-  UNION ALL SELECT 'expense-category:'||x.id,x.name,${categoryKind('x.code','x.name','Expense')} FROM expense_categories x WHERE x.organization_id=?1`;
-export const financialBudgetHeadsSql=scope+", operating_heads AS ("+operatingHeads+") SELECT key,name,category FROM operating_heads WHERE category IN ('Income','Expense')";
+  ), operating_heads(key,name,category) AS MATERIALIZED (
+    SELECT * FROM fixed_heads UNION ALL SELECT * FROM income_heads
+    UNION ALL SELECT 'expense-category:'||x.id,x.name,${categoryKind('x.code','x.name','Expense')} FROM expense_categories x WHERE x.organization_id=?1)`;
+export const financialBudgetHeadsSql=scope+operatingHeadTables+" SELECT key,name,category FROM operating_heads WHERE category IN ('Income','Expense')";
 const report=(key:string,title:string,description:string,columns:FinancialColumn[],sql:string,category=books,snapshot=false):FinancialReport=>({
   key,title,description,columns,sql,category,snapshot,icon:category===capital?"🏦":"📊",permission:category===capital?"finance.accounts":"finance.reports",
 });
 
 // One row per source voucher. Allocations, other income, expenses and salary payments use the
 // recorded voucher amounts. Cash-basis operating results exclude investing and financing heads.
-const events=scope+`, events(campus_id,date,id,reference,source,description,amount,debit_head,credit_head) AS (
+const eventColumns="(campus_id,date,id,reference,source,description,amount,debit_head,credit_head)";
+const events=scope+operatingHeadTables+`, school_transactions${eventColumns} AS MATERIALIZED (
   SELECT c.id,p.payment_date,'fee:'||p.id,coalesce(nullif(p.receipt_number,''),p.reference_number,p.id),
     'Fee receipt',p.notes,p.amount,'account:'||coalesce(p.financial_account_id,''),'fees.collected'
     FROM fee_payments p JOIN scope c ON c.id=p.campus_id WHERE p.organization_id=?1 AND p.status='posted'
@@ -46,7 +48,8 @@ const events=scope+`, events(campus_id,date,id,reference,source,description,amou
   UNION ALL SELECT c.id,e.expense_date,'expense:'||e.id,coalesce(nullif(e.reference_number,''),e.id),'Expense payment',e.description,
     e.amount,'expense-category:'||e.category_id,'account:'||coalesce(e.financial_account_id,'')
     FROM expenses e JOIN scope c ON c.id=e.campus_id WHERE e.organization_id=?1 AND e.status='posted'
-  UNION ALL SELECT c.id,p.payment_date,'salary:'||p.id,coalesce(nullif(p.reference_no,''),p.id),'Salary payment',p.notes,
+  ), other_transactions${eventColumns} AS MATERIALIZED (
+  SELECT c.id,p.payment_date,'salary:'||p.id,coalesce(nullif(p.reference_no,''),p.id),'Salary payment',p.notes,
     p.amount,'payroll.paid','account:'||coalesce(p.financial_account_id,'')
     FROM payroll_payments p JOIN scope c ON c.id=p.campus_id WHERE p.organization_id=?1
   UNION ALL SELECT c.id,t.deposit_date,'transfer:'||t.id,coalesce(nullif(t.reference_number,''),t.id),'Account transfer',t.notes,
@@ -56,12 +59,15 @@ const events=scope+`, events(campus_id,date,id,reference,source,description,amou
     r.amount,'account:'||r.financial_account_id,'advances.recovered'
     FROM staff_advance_recoveries r JOIN staff_advances a ON a.id=r.advance_id AND a.organization_id=r.organization_id
     JOIN scope c ON c.id=a.campus_id WHERE r.organization_id=?1 AND r.financial_account_id IS NOT NULL
-), heads(key,name,category) AS (
-  `+operatingHeads+`
+), events${eventColumns} AS MATERIALIZED (
+  SELECT * FROM school_transactions UNION ALL SELECT * FROM other_transactions
+), settlement_heads(key,name,category) AS (VALUES
+  ('account:','Unassigned settlement account','Unassigned'),('advances.recovered','Staff advance recoveries','Receivable')
+), heads(key,name,category) AS MATERIALIZED (
+  SELECT * FROM operating_heads
   UNION ALL SELECT 'account:'||a.id,a.name,CASE a.account_type WHEN 'cash' THEN 'Cash' WHEN 'bank' THEN 'Bank' ELSE 'Settlement' END
     FROM financial_accounts a WHERE a.organization_id=?1 AND (a.campus_id IS NULL OR EXISTS(SELECT 1 FROM scope c WHERE c.id=a.campus_id))
-  UNION ALL SELECT 'account:','Unassigned settlement account','Unassigned'
-  UNION ALL SELECT 'advances.recovered','Staff advance recoveries','Receivable'
+  UNION ALL SELECT * FROM settlement_heads
 ), postings AS (
   SELECT e.*,debit_head head,amount debit,0 credit FROM events e
   UNION ALL SELECT e.*,credit_head head,0 debit,amount credit FROM events e
@@ -156,16 +162,18 @@ const position=openingBalances+`, cash_facts AS (
     AND d.event='depreciation' AND d.effective_on>=a.effective_on) depreciation
   FROM asset_events a WHERE a.event='register' AND a.amount IS NOT NULL AND NOT EXISTS
     (SELECT 1 FROM asset_events sold WHERE sold.asset_id=a.id AND sold.campus_id IS a.campus_id AND sold.event='disposal' AND sold.effective_on>=a.effective_on)
-), components(campus_id,kind,account,amount) AS (
+), asset_components(campus_id,kind,account,amount) AS MATERIALIZED (
   SELECT x.campus_id,'Asset',h.name,sum(x.amount) FROM cash_facts x JOIN heads h ON h.key=x.head AND h.category IN ('Cash','Bank') GROUP BY x.campus_id,x.head
   UNION ALL SELECT campus_id,'Asset','Registered fixed assets at cost',sum(cost) FROM held_assets GROUP BY campus_id
   UNION ALL SELECT campus_id,'Asset','Accumulated depreciation · registered fixed assets',-sum(depreciation)
     FROM held_assets WHERE depreciation IS NOT NULL GROUP BY campus_id
-  UNION ALL SELECT campus_id,'Asset','Student receivables',sum(max(amount,0)) FROM student_balances GROUP BY campus_id
+  ), receivable_components(campus_id,kind,account,amount) AS MATERIALIZED (
+  SELECT campus_id,'Asset','Student receivables',sum(max(amount,0)) FROM student_balances GROUP BY campus_id
   UNION ALL SELECT campus_id,'Liability','Student credit balances',sum(max(-amount,0)) FROM student_balances GROUP BY campus_id
   UNION ALL SELECT c.id,'Asset','Staff advances and loans',sum(a.outstanding_amount)
     FROM staff_advances a JOIN scope c ON c.id=a.campus_id WHERE a.organization_id=?1 AND a.status='active' GROUP BY c.id
-  UNION ALL SELECT c.id,'Liability','Salary payable',sum(max(0,i.net_salary-coalesce((SELECT sum(p.amount) FROM payroll_payments p
+  ), payable_components(campus_id,kind,account,amount) AS MATERIALIZED (
+  SELECT c.id,'Liability','Salary payable',sum(max(0,i.net_salary-coalesce((SELECT sum(p.amount) FROM payroll_payments p
     WHERE p.organization_id=?1 AND p.campus_id=i.campus_id AND p.payroll_item_id=i.id),0)))
     FROM payroll_items i JOIN payroll_periods pp ON pp.id=i.payroll_period_id AND pp.organization_id=i.organization_id
     JOIN scope c ON c.id=i.campus_id WHERE i.organization_id=?1 AND pp.status IN ('approved','paid') GROUP BY c.id
@@ -176,7 +184,8 @@ const position=openingBalances+`, cash_facts AS (
   UNION ALL SELECT campus_id,'Liability','Employee security payable',sum(outstanding_amount) FROM staff_deduction_balances
     WHERE organization_id=?1 AND campus_id IN (SELECT id FROM scope) AND status='active' AND lower(trim(title)) IN
     ('employee security','employee security deposit','your security deposit') GROUP BY campus_id
-  UNION ALL SELECT p.campus_id,'Equity','Partner capital · '||p.name,p.opening_capital+coalesce(sum(CASE WHEN e.entry_type
+  ), equity_components(campus_id,kind,account,amount) AS MATERIALIZED (
+  SELECT p.campus_id,'Equity','Partner capital · '||p.name,p.opening_capital+coalesce(sum(CASE WHEN e.entry_type
     IN ('contribution','profit_share') THEN e.amount ELSE -e.amount END),0) FROM finance_partners p JOIN scope c ON c.id=p.campus_id
     LEFT JOIN finance_partner_entries e ON e.organization_id=p.organization_id AND e.campus_id=p.campus_id AND e.partner_id=p.id AND e.status='posted' AND e.entry_date<=date('now')
     WHERE p.organization_id=?1 GROUP BY p.id
@@ -184,6 +193,9 @@ const position=openingBalances+`, cash_facts AS (
     WHERE organization_id=?1 AND campus_id IN (SELECT id FROM scope) AND starting_balance_equity IS NOT NULL AND cutoff_date<=date('now')
   UNION ALL SELECT campus_id,'Equity','Retained earnings at cutoff',retained_earnings FROM finance_opening_income
     WHERE organization_id=?1 AND campus_id IN (SELECT id FROM scope) AND cutoff_date<=date('now')
+), components(campus_id,kind,account,amount) AS MATERIALIZED (
+ SELECT * FROM asset_components UNION ALL SELECT * FROM receivable_components
+ UNION ALL SELECT * FROM payable_components UNION ALL SELECT * FROM equity_components
 ), lines AS (
  SELECT campus_id,kind,account,amount FROM components
  UNION ALL SELECT campus_id,kind,'Total recorded '||lower(kind),sum(amount) FROM components GROUP BY campus_id,kind
