@@ -16,7 +16,7 @@ type UserRow = {
   linked_record:string|null; linked_name?:string|null; staff_category:string|null; relationship:string|null; related_students:string|null;
 };
 export type AccessData = {
-  users:UserRow[];
+  users:UserRow[]; canNumberFamilies?:boolean;
   roles:{id:string;key:string;name:string;scope:string;is_system:number;permission_count:number;permission_codes:string|null}[];
   permissions:{code:string;module:string;action:string;sensitive:number}[];
   campuses:{id:string;name:string;code:string}[];
@@ -83,6 +83,23 @@ export default function AccessControlPanel({data}:{data:AccessData}) {
     payload.permissionCodes = form.getAll("permissionCodes");
     await send(url,payload);
   }
+  async function numberFamilyAccounts() {
+    if (!await dialogs.confirm("Assign campus family usernames to existing parent accounts? Families will use their new username with their existing password.")) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      let remaining;
+      do {
+        const response = await fetch("/api/access/family-usernames", {method:"POST"});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not assign family usernames.");
+        remaining = result.remaining;
+        if (!remaining) setMessage(result.missingCampus ? result.missingCampus+" family accounts need a campus before numbering." : "Family usernames are up to date.");
+      } while (remaining > 0);
+      router.refresh();
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not assign family usernames."); }
+    finally { setBusy(false); }
+  }
   async function removeAccount(user:UserRow) {
     if (await dialogs.confirm(`Remove dashboard access for ${user.name}? The linked school record will be preserved.`)) {
       void send("/api/access/users",{action:"delete",membershipId:user.membership_id,accountId:user.managed_account_id||""});
@@ -107,7 +124,7 @@ export default function AccessControlPanel({data}:{data:AccessData}) {
 
   return <div className={cn("access-page dashboard-module-page",moduleSurface)}>
     <div className="access-heading"><div><span className="eyebrow">ACCOUNT MANAGEMENT</span><h1>Users, Roles & Permissions</h1><p>Create role-specific access, keep credentials visible to administrators and manage every account safely.</p></div><span className="phase-badge complete">Secure</span></div>
-    <section className="access-notice"><strong>Organization code: {data.schoolCode}</strong><span>Campus-scoped accounts may also sign in with their assigned campus code: {data.campuses.map(campus=>`${campus.name} (${campus.code})`).join(" · ")}.</span><span>Default username: official admission, employee or family reference.</span><span>Starter passwords must be changed at first sign-in. For bulk accounts, use the reset action to issue a private temporary password.</span></section>
+    <section className="access-notice"><strong>Organization code: {data.schoolCode}</strong><span>Campus-scoped accounts may also sign in with their assigned campus code: {data.campuses.map(campus=>`${campus.name} (${campus.code})`).join(" · ")}.</span><span>Student and staff logins use official record numbers. Family logins use the campus code and a seven-digit number.</span><span>Starter passwords must be changed at first sign-in. For bulk accounts, use the reset action to issue a private temporary password.</span></section>
     {credentials?<section className="credential-card" role="status"><strong>Starter credentials</strong>{credentials.schoolCode?<span>School code: <b>{credentials.schoolCode}</b></span>:null}{credentials.username?<span>Username: <b>{credentials.username}</b></span>:null}<span>Password: <b className="select-all font-mono">{credentials.temporaryPassword}</b></span><small>Share privately. The account holder must create a new password at first sign-in.</small></section>:null}
     <div className="access-stats"><article><span>👥</span><strong>{data.users.length}</strong><small>Users</small></article><article><span>🛡️</span><strong>{data.roles.length}</strong><small>Roles</small></article><article><span>🔑</span><strong>{data.permissions.length}</strong><small>Permissions</small></article><article><span>🏢</span><strong>{data.campuses.length}</strong><small>Campuses</small></article></div>
     <div className="access-tabs" role="tablist"><button role="tab" aria-selected={tab==="users"} className={tab==="users"?"active":""} onClick={()=>setTab("users")}>Accounts</button><button role="tab" aria-selected={tab==="create"} className={tab==="create"?"active":""} onClick={()=>{setTab("create");setLinkedRecordId("")}}>Create school account</button><button role="tab" aria-selected={tab==="bulk"} className={tab==="bulk"?"active":""} onClick={()=>setTab("bulk")}>Bulk active accounts</button><button role="tab" aria-selected={tab==="roles"} className={tab==="roles"?"active":""} onClick={()=>setTab("roles")}>Roles</button><button role="tab" aria-selected={tab==="permissions"} className={tab==="permissions"?"active":""} onClick={()=>setTab("permissions")}>Permissions</button></div>
@@ -117,19 +134,19 @@ export default function AccessControlPanel({data}:{data:AccessData}) {
     {tab==="users"&&<div className="access-layout" style={{gridTemplateColumns:"minmax(0,1fr)"}}>
       <section className="access-card wide">
         <div className="card-title"><div><h2>Account list</h2><p>Search by real name, username, official ID or related student. Records without a login are labelled separately.</p></div></div>
-        <div className="account-toolbar"><div className="account-category-tabs">{categories.map((item)=><button key={item.key} className={category===item.key?"active":""} onClick={()=>setCategory(item.key)}>{item.label}<b>{data.users.filter((user)=>item.key==="all"||userCategory(user)===item.key).length}</b></button>)}</div><label className="account-search">🔎<input value={query} onChange={(event)=>setQuery(event.target.value)} placeholder="Search name, username, student or employee ID…" aria-label="Search accounts and school records" autoComplete="off"/></label></div>
+        {category==="parent"&&data.canNumberFamilies&&<button type="button" disabled={busy} onClick={numberFamilyAccounts}>Assign campus family usernames</button>}<div className="account-toolbar"><div className="account-category-tabs">{categories.map((item)=><button key={item.key} className={category===item.key?"active":""} onClick={()=>setCategory(item.key)}>{item.label}<b>{data.users.filter((user)=>item.key==="all"||userCategory(user)===item.key).length}</b></button>)}</div><label className="account-search">🔎<input value={query} onChange={(event)=>setQuery(event.target.value)} placeholder="Search name, username, student or employee ID…" aria-label="Search accounts and school records" autoComplete="off"/></label></div>
         {query.trim()?<div role="region" aria-label="Account search results" aria-live="polite"><p role="status" className="empty-account-list">{filteredUsers.length+searchResults.records.length} matching record(s){searchResults.possible?" · No exact match. Possible name matches below; verify the full name and official ID.":""}</p><div className="access-table account-table">
           <div className="table-row table-head"><span>Name / type</span><span>Linked record</span><span>Username / password</span><span>Role / campus</span><span>Status</span><span>Actions</span></div>
           {filteredUsers.slice(0,50).map((user)=><div className="account-row-wrap" key={user.membership_id}>
             <div className="table-row">
               <span><strong>{user.name}</strong><small>{userCategory(user).replace("_"," ")}{user.email?` · ${user.email}`:""}</small></span>
-              <span><strong>{user.linked_record||"Email identity"}</strong>{user.linked_name&&user.linked_name!==user.name&&<small>Official name: {user.linked_name}</small>}<small>{user.relationship?`${user.relationship} of ${user.related_students||"student"}`:user.staff_category||user.related_students||"School account"}</small></span>
-              <span><strong>{user.username||"Verified email"}</strong><small>{user.username?(user.must_change_password?(user.random_starter?"First sign-in required · issue a password privately":`Starter: ${user.username}123`):"Password changed by user"):"No school password"}</small></span>
+              <span><strong>{user.linked_record||"Email identity"}</strong>{user.linked_name&&user.linked_name!==user.name&&<small>Official name: {user.linked_name}</small>}<small>{user.relationship?`${user.relationship} of ${user.related_students||"no enrolled children"}`:user.staff_category||user.related_students||"School account"}</small></span>
+              <span><strong>{user.username||"Verified email"}</strong><small>{user.username?(user.must_change_password?((user.random_starter||user.account_type==="parent")?"Use the key to issue a first-time password":`Starter: ${user.username}123`):"Password changed by user"):"No school password"}</small></span>
               <span><strong>{user.roles||"No role"}</strong><small>{user.campus_name||"Organization-wide"}</small></span>
               <span className="account-status"><i className={"status-dot "+user.status}/>{user.status}</span>
               <span className="account-actions">
                 <button type="button" title="Edit account" aria-label={`Edit ${user.name}`} onClick={()=>setEditing(editing===user.membership_id?null:user.membership_id)}>✏️</button>
-                {user.managed_account_id?<button type="button" title="Reset password to username + 123" aria-label={`Reset password for ${user.name}`} disabled={busy} onClick={()=>send("/api/access/users",{action:"reset_password",membershipId:user.membership_id,accountId:user.managed_account_id})}>🔑</button>:null}
+                {user.managed_account_id?<button type="button" title="Issue a temporary password" aria-label={`Reset password for ${user.name}`} disabled={busy} onClick={()=>send("/api/access/users",{action:"reset_password",membershipId:user.membership_id,accountId:user.managed_account_id})}>🔑</button>:null}
                 <button type="button" title={user.status==="active"?"Disable account":"Enable account"} aria-label={`${user.status==="active"?"Disable":"Enable"} ${user.name}`} disabled={busy} onClick={()=>send("/api/access/users",{action:user.status==="active"?"suspend":"reactivate",membershipId:user.membership_id,accountId:user.managed_account_id||""})}>{user.status==="active"?"⏸️":"▶️"}</button>
                 <button type="button" title="Delete access account" aria-label={`Delete access for ${user.name}`} disabled={busy} onClick={()=>removeAccount(user)}>🗑️</button>
               </span>
@@ -152,10 +169,10 @@ export default function AccessControlPanel({data}:{data:AccessData}) {
         <form className="access-card invite-form" onSubmit={(event)=>submit("/api/access/users",event)}><input type="hidden" name="action" value="create_managed"/><div className="card-title"><h2>Create school account</h2><p>Link one login to one official record.</p></div>
           <label>User type<select name="accountType" value={accountType} onChange={(event)=>{setAccountType(event.target.value);setLinkedRecordId("")}}><option value="student">Student</option><option value="teacher">Teacher</option><option value="parent">Parent / guardian</option><option value="staff">Other staff</option><option value="administrator">Administrator</option></select></label>
           {accountType==="administrator"?<label>Full name<input name="displayName" required/></label>:<label>Linked record<select name={accountType==="student"?"studentId":accountType==="parent"?"guardianId":"staffId"} required value={linkedRecordId} onChange={event=>setLinkedRecordId(event.target.value)}><option value="" disabled>Select record</option>{candidates.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.reference}{item.detail?` · ${item.detail}`:""}</option>)}</select></label>}
-          <label>Default username <small>(official record number; editable)</small><input name="username" placeholder="Leave empty to use record number"/></label>
+          {accountType!=="parent"&&<label>Default username <small>(official record number; editable)</small><input name="username" placeholder="Leave empty to use record number"/></label>}
           <label>Specific role<select name="roleId" required defaultValue=""><option value="" disabled>Select role</option>{selectableRoles.map((role)=><option key={role.id} value={role.id}>{role.name}</option>)}</select></label>
-          <label>Campus scope<select name="campusId" defaultValue=""><option value="">Use record / organization scope</option>{data.campuses.map((campus)=><option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
-          <p className="starter-password-hint">First password will be <b>username123</b>.</p><button disabled={busy}>{busy?"Creating…":"Create account"}</button>
+          <label>Campus scope<select name="campusId" required={accountType==="parent"} defaultValue=""><option value="">Use record / organization scope</option>{data.campuses.map((campus)=><option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
+          <p className="starter-password-hint">{accountType==="parent"?"The family username and first-time password appear after creation.":<>First password will be <b>username123</b>.</>}</p><button disabled={busy}>{busy?"Creating…":"Create account"}</button>
         </form>
         <details className="access-card"><summary className="email-invite-summary">Invite by verified email</summary><form className="invite-form mt-4" onSubmit={(event)=>submit("/api/access/users",event)}><input type="hidden" name="action" value="invite_email"/><label>Full name<input name="displayName" required/></label><label>Email<input name="email" required type="email"/></label><label>Role<select name="roleId" required defaultValue=""><option value="" disabled>Select role</option>{data.roles.map((role)=><option key={role.id} value={role.id}>{role.name}</option>)}</select></label><label>Campus<select name="campusId" defaultValue=""><option value="">Organization-wide</option>{data.campuses.map((campus)=><option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label><button disabled={busy}>Create invitation</button></form></details>
     </div>}

@@ -4,6 +4,7 @@ import {authorize} from "../../../../lib/authorization";
 import {derivePassword,normalizeUsername,randomTemporaryPassword,sha256} from "../../../../lib/managed-auth";
 import {enforceRateLimit,requireSameOrigin} from "../../../../lib/security";
 import {isolateDuplicateParents,isolateDuplicateStaff,kinds,nameKey,strongNationalId,type BulkPerson,type PersonKind} from "../../../../lib/bulk-managed-roster";
+import {nextFamilyUsername} from "../../../../lib/family-username";
 export const dynamic="force-dynamic";
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{"cache-control":"private, no-store"}});
 type Campus={id:string;name:string;code:string};
@@ -123,14 +124,19 @@ export async function POST(request:Request){
  const selected=plan.pending.slice(0,12);
  const prepared=selected.map(p=>{
    const key=p.id.toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,16);
-   const official=p.kind==="parent"?normalizeUsername("parent-"+(p.reference||"family")+"-"+key.slice(0,7)):normalizeUsername(p.reference||"");
+   if (p.kind === "parent") {
+     const campus = plan.campuses.find(c => c.id === p.campusId)!;
+     return {person:p, username:nextFamilyUsername(campus.code, plan.usernames), accountId:crypto.randomUUID(),userId:crypto.randomUUID(),membershipId:crypto.randomUUID()};
+   }
+   const official=normalizeUsername(p.reference||"");
    let username=official.length>=3?official:p.kind+"-"+key;
    let suffix=1;
    while(plan.usernames.has(username))username=official.slice(0,27)+"-"+key+"-"+suffix++;
    plan.usernames.add(username);
    return {person:p,username,accountId:crypto.randomUUID(),userId:crypto.randomUUID(),membershipId:crypto.randomUUID()};
  });
- const hashes=await Promise.all(prepared.map(()=>derivePassword(randomTemporaryPassword())));
+ const starters = prepared.map(() => randomTemporaryPassword());
+ const hashes = await Promise.all(starters.map(password => derivePassword(password)));
  const check=await roster(auth,excludes);
  if(check.error||check.digest!==plan.digest)return reply({error:"The roster changed during preparation. Refresh and resume."},409);
  const org=auth.organizationId;
@@ -149,5 +155,5 @@ export async function POST(request:Request){
  });
  try{await env.DB.batch(statements);}catch{return reply({error:"This batch was not written. Refresh the roster and resume; completed batches are safe."},409);}
  const verified=await roster(auth,excludes);
- return verified.error?reply({error:"The batch was written, but roster verification needs a refresh."},409):reply(await report(auth,verified,runId));
+ return verified.error?reply({error:"The batch was written, but roster verification needs a refresh."},409):reply({...await report(auth,verified,runId),familyStarters:prepared.flatMap((account,i)=>account.person.kind==="parent"?[{username:account.username,password:starters[i]}]:[])});
 }

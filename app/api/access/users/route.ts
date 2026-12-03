@@ -6,10 +6,11 @@ import { composeEmail, processSchoolEmail } from "../../../../lib/email-automati
 import { processCampusEmail, resolveCampusEmailSender } from "../../../../lib/email-campus-dispatch";
 import { scopedEmailJobId } from "../../../../lib/email-campus-storage";
 
+import {nextFamilyUsername} from "../../../../lib/family-username";
 export const dynamic = "force-dynamic";
 const clean = (value: unknown, length = 160) => typeof value === "string" ? value.trim().slice(0, length) : "";
 type Role = { id: string; key: string; scope: string };
-type AccountTarget = { membership_id: string; user_id: string; account_id: string | null; username: string | null; must_change_password: number | null };
+type AccountTarget = { membership_id: string; user_id: string; account_id: string | null; username: string | null; must_change_password: number | null; account_type: string | null };
 const administratorRoles = new Set(["super_administrator", "school_administrator", "principal"]);
 
 async function selectedRole(roleId: string, organizationId: string) {
@@ -72,12 +73,18 @@ export async function POST(request: Request) {
     const assignedCampus = campusId || record.campus_id || "";
     const denied = await validateCampus(auth, role, assignedCampus);
     if (denied) return denied;
-    const username = normalizeUsername(clean(body?.username) || record.reference);
+    let username = normalizeUsername(clean(body?.username) || record.reference);
+    if (accountType === "parent") {
+      const campus = await env.DB.prepare("SELECT code FROM campuses WHERE organization_id=?1 AND id=?2 AND status='active'").bind(auth.organizationId, assignedCampus).first<{code:string}>();
+      if (!campus) return Response.json({error:"Choose the family’s campus."}, {status:400});
+      const names = await env.DB.prepare("SELECT lower(username) name FROM managed_accounts WHERE organization_id=?1").bind(auth.organizationId).all<{name:string}>();
+      username = nextFamilyUsername(campus.code, new Set(names.results.map(row => row.name)));
+    }
     if (username.length < 3) return Response.json({ error: "Use a username with at least 3 letters or numbers." }, { status: 400 });
     if (await env.DB.prepare("SELECT id FROM managed_accounts WHERE organization_id=?1 AND username=?2").bind(auth.organizationId, username).first()) return Response.json({ error: "That username is already in use at this school." }, { status: 409 });
 
     const userId = crypto.randomUUID(), membershipId = crypto.randomUUID(), accountId = crypto.randomUUID();
-    const temporaryPassword = defaultTemporaryPassword(username), password = await derivePassword(temporaryPassword);
+    const temporaryPassword = accountType === "parent" ? randomTemporaryPassword() : defaultTemporaryPassword(username), password = await derivePassword(temporaryPassword);
     const email = `${userId}@managed.haza-sms.invalid`, storedAccountType = accountType === "teacher" ? "staff" : accountType;
     await env.DB.batch([
       env.DB.prepare("INSERT INTO users (id,email,display_name,status) VALUES (?1,?2,?3,'active')").bind(userId, email, record.name),
@@ -142,7 +149,7 @@ export async function POST(request: Request) {
   }
 
   const membershipId = clean(body?.membershipId), accountId = clean(body?.accountId);
-  const target = await env.DB.prepare(`SELECT om.id membership_id,om.user_id,ma.id account_id,ma.username,ma.must_change_password
+  const target = await env.DB.prepare(`SELECT om.id membership_id,om.user_id,ma.id account_id,ma.username,ma.must_change_password,ma.account_type
     FROM organization_memberships om LEFT JOIN managed_accounts ma ON ma.user_id=om.user_id AND ma.organization_id=om.organization_id
     WHERE om.organization_id=?1 AND (om.id=?2 OR ma.id=?3) LIMIT 1`).bind(auth.organizationId, membershipId, accountId).first<AccountTarget>();
   if (!target) return Response.json({ error: "School account not found." }, { status: 404 });
@@ -150,8 +157,8 @@ export async function POST(request: Request) {
   if (action === "reset_password") {
     if (!target.account_id || !target.username) return Response.json({ error: "Password reset is available only for school-managed accounts." }, { status: 400 });
     const bulk = await env.DB.prepare("SELECT 1 FROM audit_logs WHERE organization_id=?1 AND entity_id=?2 AND action='account.bulk_create' LIMIT 1").bind(auth.organizationId,target.account_id).first();
-    if(bulk&&!auth.organizationWide)return Response.json({error:"Organization-wide account administration is required to reset these credentials."},{status:403});
-    const temporaryPassword = bulk ? randomTemporaryPassword() : defaultTemporaryPassword(target.username), password = await derivePassword(temporaryPassword);
+    if((bulk || target.account_type==="parent")&&!auth.organizationWide)return Response.json({error:"Organization-wide account administration is required to reset these credentials."},{status:403});
+    const temporaryPassword = bulk || target.account_type === "parent" ? randomTemporaryPassword() : defaultTemporaryPassword(target.username), password = await derivePassword(temporaryPassword);
     await env.DB.batch([
       env.DB.prepare("UPDATE managed_accounts SET password_hash=?1,password_salt=?2,password_iterations=?3,must_change_password=1,failed_attempts=0,locked_until=NULL,credentials_changed_at=unixepoch()*1000,updated_at=unixepoch()*1000 WHERE id=?4 AND organization_id=?5").bind(password.hash, password.salt, password.iterations, target.account_id, auth.organizationId),
       env.DB.prepare("DELETE FROM managed_account_sessions WHERE account_id=?1 AND organization_id=?2").bind(target.account_id, auth.organizationId),
@@ -197,7 +204,7 @@ export async function POST(request: Request) {
     if (target.account_id) {
       username = normalizeUsername(clean(body?.username));
       if (username.length < 3) return Response.json({ error: "Enter a username with at least 3 letters or numbers." }, { status: 400 });
-      if (target.must_change_password && username !== target.username) {
+      if (target.account_type !== "parent" && target.must_change_password && username !== target.username) {
         const password = await derivePassword(defaultTemporaryPassword(username));
         statements.unshift(env.DB.prepare("UPDATE managed_accounts SET username=?1,password_hash=?2,password_salt=?3,password_iterations=?4,failed_attempts=0,locked_until=NULL,updated_at=unixepoch()*1000 WHERE id=?5 AND organization_id=?6").bind(username, password.hash, password.salt, password.iterations, target.account_id, auth.organizationId));
         statements.push(env.DB.prepare("DELETE FROM managed_account_sessions WHERE account_id=?1").bind(target.account_id));

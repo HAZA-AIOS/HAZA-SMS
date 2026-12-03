@@ -146,7 +146,7 @@ async function loadPublicContentData(
   };
 }
 
-async function loadAccessData(organizationId: string): Promise<AccessData> {
+async function loadAccessData(organizationId: string, canNumberFamilies: boolean): Promise<AccessData> {
   const [
     users,
     roles,
@@ -167,7 +167,7 @@ async function loadAccessData(organizationId: string): Promise<AccessData> {
         COALESCE(trim(s.first_name||' '||coalesce(s.last_name,'')),trim(st.first_name||' '||coalesce(st.last_name,'')),trim(g.first_name||' '||coalesce(g.last_name,'')),'') linked_name,
         st.staff_category,
         (SELECT group_concat(DISTINCT sg.relationship) FROM student_guardians sg WHERE sg.guardian_id=ma.guardian_id) relationship,
-        (SELECT group_concat(trim(rs.first_name||' '||coalesce(rs.last_name,'')), ' · ') FROM student_guardians sg JOIN students rs ON rs.id=sg.student_id WHERE sg.guardian_id=ma.guardian_id) related_students
+        (SELECT group_concat(trim(rs.first_name||' '||coalesce(rs.last_name,'')), ' · ') FROM student_guardians sg JOIN students rs ON rs.id=sg.student_id WHERE sg.guardian_id=ma.guardian_id AND rs.organization_id=om.organization_id AND rs.enrollment_status='active' AND EXISTS(SELECT 1 FROM enrollments e WHERE e.organization_id=rs.organization_id AND e.student_id=rs.id AND e.status='active')) related_students
       FROM organization_memberships om
       JOIN users u ON u.id=om.user_id
       LEFT JOIN membership_roles mr ON mr.membership_id=om.id AND mr.role_id=(SELECT role_id FROM membership_roles WHERE membership_id=om.id ORDER BY assigned_at DESC LIMIT 1)
@@ -201,7 +201,7 @@ async function loadAccessData(organizationId: string): Promise<AccessData> {
       .bind(organizationId)
       .all<AccessData["students"][number]>(),
     env.DB.prepare(
-      "SELECT g.id,trim(g.first_name||' '||coalesce(g.last_name,'')) name,coalesce(f.family_code,g.primary_phone) reference,'parent' kind,(SELECT group_concat(trim(s.first_name||' '||coalesce(s.last_name,'')), ' · ') FROM student_guardians sg JOIN students s ON s.id=sg.student_id WHERE sg.guardian_id=g.id) detail FROM guardians g LEFT JOIN families f ON f.id=g.family_id LEFT JOIN managed_accounts ma ON ma.guardian_id=g.id AND ma.organization_id=g.organization_id WHERE g.organization_id=?1 AND g.status='active' AND ma.id IS NULL ORDER BY g.first_name,g.last_name",
+      "SELECT g.id,trim(g.first_name||' '||coalesce(g.last_name,'')) name,coalesce(f.family_code,g.primary_phone) reference,'parent' kind,(SELECT group_concat(trim(s.first_name||' '||coalesce(s.last_name,'')), ' · ') FROM student_guardians sg JOIN students s ON s.id=sg.student_id WHERE sg.guardian_id=g.id AND s.organization_id=g.organization_id AND s.enrollment_status='active' AND EXISTS(SELECT 1 FROM enrollments e WHERE e.organization_id=s.organization_id AND e.student_id=s.id AND e.status='active')) detail FROM guardians g LEFT JOIN families f ON f.id=g.family_id LEFT JOIN managed_accounts ma ON ma.guardian_id=g.id AND ma.organization_id=g.organization_id WHERE g.organization_id=?1 AND g.status='active' AND ma.id IS NULL ORDER BY g.first_name,g.last_name",
     )
       .bind(organizationId)
       .all<AccessData["guardians"][number]>(),
@@ -217,6 +217,7 @@ async function loadAccessData(organizationId: string): Promise<AccessData> {
       .first<{ school_code: string }>(),
   ]);
   return {
+    canNumberFamilies,
     users: users.results,
     roles: roles.results,
     permissions: permissions.results,
@@ -871,7 +872,7 @@ export default async function Home({
     publicContentData,
   ] = await Promise.all([
     canViewAccess
-      ? loadAccessData(refreshedAccess.organizationId)
+      ? loadAccessData(refreshedAccess.organizationId, refreshedAccess.organizationWide && refreshedAccess.permissions.has("users.edit"))
       : Promise.resolve(null),
     canViewConfiguration
       ? loadConfigurationData(refreshedAccess.organizationId)

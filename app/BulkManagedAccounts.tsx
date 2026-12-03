@@ -2,10 +2,12 @@
 import {useState} from "react";
 import {useAppDialogs} from "./AppDialogs";
 type Row={campus:string;kind:"student"|"parent"|"staff";eligible:number;existing:number;pending:number;held:number;created:number};
-type Plan={year:string;token:string;remaining:number;runId:string;rows:Row[];sharedParents:number;exceptions:{campus:string;kind:string;reference?:string;reason:string}[];error?:string};
+type Starter = {username:string;password:string};
+type Plan={familyStarters?:Starter[];year:string;token:string;remaining:number;runId:string;rows:Row[];sharedParents:number;exceptions:{campus:string;kind:string;reference?:string;reason:string}[];error?:string};
 const labels={student:"Students",parent:"Parents / guardians",staff:"Staff"};
 export default function BulkManagedAccounts(){
  const dialogs=useAppDialogs(),[plan,setPlan]=useState<Plan|null>(null),[runId,setRunId]=useState(""),[exclude,setExclude]=useState(""),[reportOnly,setReportOnly]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const [starters,setStarters] = useState<Starter[]>([]);
  const exclusionList=exclude.split(/[\n,\s]+/).filter(Boolean);
  async function getReviewed(id=runId){
   const search=new URLSearchParams();
@@ -31,6 +33,7 @@ export default function BulkManagedAccounts(){
     const r=await fetch("/api/access/bulk-managed",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token:current.token,runId:id,exclude:exclusionList})}),j=await r.json() as Plan;
     if(!r.ok)throw new Error(j.error||"Account creation paused.");
     if(j.remaining>=current.remaining)throw new Error("No progress was confirmed. Refresh the roster before resuming.");
+    if (j.familyStarters?.length) setStarters(previous=>[...previous,...(j.familyStarters||[])]);
     current=j;setPlan(current);
    }
    setPlan(await getReviewed(id));
@@ -46,6 +49,11 @@ export default function BulkManagedAccounts(){
   </div>
   {busy&&<p role="status">Checking or saving the roster. Keep this page open.</p>}
   {error&&<p role="alert">{error}</p>}
+  {starters.length>0&&<section aria-label="New family credentials"><h3>New family logins</h3>
+    <p>Share each first-time password with its family. These passwords are shown only during this setup.</p>
+    <table><thead><tr><th>Family username</th><th>First-time password</th></tr></thead>
+    <tbody>{starters.map(item=><tr key={item.username}><td>{item.username}</td><td><code>{item.password}</code></td></tr>)}</tbody></table>
+    <button type="button" onClick={()=>setStarters([])}>Dismiss passwords</button></section>}
   {runId&&<p>Run reference: <code>{runId}</code></p>}
   {plan&&<>
     <h3>{plan.year} account report</h3>

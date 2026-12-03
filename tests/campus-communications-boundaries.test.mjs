@@ -69,6 +69,7 @@ test('account invitations cannot borrow the school sender for an unconfigured br
   let ready=false;const attempts=[],dispatch=[];
   const a={organizationId:'org',userId:'teacher',organizationWide:true,campuses:[c('campus','Main',1),c('campus2','Branch')],permissions:new Set(['users.create'])};
   const route=load(read('app/api/access/users/route.ts'),{
+   '../../../../lib/family-username':load(read('lib/family-username.ts')),
    'cloudflare:workers':{env:t.env},
    '../../../../lib/authorization':{authorize:async()=>a,requireCampusAccess:async()=>null},
    '../../../../lib/managed-auth':{},

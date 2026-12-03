@@ -36,7 +36,7 @@ export async function familyStudents(db: DB, a: AuthzContext) {
   if (!a.linkedGuardianId) return [] as string[];
   const rows=await db.prepare(`SELECT s.id FROM student_guardians sg JOIN guardians g ON g.id=sg.guardian_id
     JOIN students s ON s.id=sg.student_id WHERE sg.guardian_id=?1 AND g.organization_id=?2 AND s.organization_id=?2
-    AND g.status='active' AND sg.receives_academic=1`).bind(a.linkedGuardianId,a.organizationId).all<{id:string}>();
+    AND g.status='active' AND s.enrollment_status='active' AND EXISTS(SELECT 1 FROM enrollments e WHERE e.student_id=s.id AND e.organization_id=s.organization_id AND e.status='active') AND sg.receives_academic=1`).bind(a.linkedGuardianId,a.organizationId).all<{id:string}>();
   return rows.results.map(x=>x.id);
 }
 export async function visibleAssessment(db: DB, a: AuthzContext, x: Assessment, family: string[]=[]) {
