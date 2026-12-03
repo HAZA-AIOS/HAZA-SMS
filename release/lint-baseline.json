@@ -47,7 +47,6 @@
     "app/api/student-workspace/route.ts:8071773b6be55e7dc5395da38176f5fa209a301d7de748713d7aee4efe08073b": 1,
     "app/AssessmentBuilder.tsx:aff98bc4e86bc647703f39075f8fba64277ffecb6c07527376361e440e16325e": 1,
     "app/FeeReconciliationPanel.tsx:dc1a70b437c79fa9dd81dba2368466a2989daa248d899a096ccf410c40c87a38": 1,
-    "app/LearningTrialPanel.tsx:01f768084976ef406541eafbcd8d313e80759b94ef6c69264b4ff80114405db4": 1,
     "app/LiveClassesPanel.tsx:8071773b6be55e7dc5395da38176f5fa209a301d7de748713d7aee4efe08073b": 1,
     "app/LiveSessionEditor.tsx:8071773b6be55e7dc5395da38176f5fa209a301d7de748713d7aee4efe08073b": 1,
     "app/MasteryPanel.tsx:8071773b6be55e7dc5395da38176f5fa209a301d7de748713d7aee4efe08073b": 1,

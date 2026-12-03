@@ -38,9 +38,19 @@ test('backup snapshots cover current school tables, isolate tenants, and verify 
   if(scoped&&!['backup_runs','rate_limits','managed_account_sessions','operational_cleanup_authorizations','live_daily_credentials'].includes(name))assert.ok(snapshot.manifest.tables.includes(name),`Missing table: ${name}`);
  }
  for(const table of ['campus_memberships','membership_roles','role_permissions','student_guardians','assignment_resources','live_session_invitees'])assert.ok(snapshot.manifest.tables.includes(table));
+ const blobs=[];let staged;
+ globalThis.__backupEnv.BUCKET.createMultipartUpload=async()=>({
+   uploadPart:async(partNumber,data)=>{blobs.push(Buffer.from(data));return {partNumber,etag:String(partNumber)};},
+   complete:async()=>{staged=Buffer.concat(blobs);},abort:async()=>{}
+ });
+ globalThis.__backupEnv.BUCKET.get=async()=>({body:staged.toString('utf8'),size:staged.length});
+ globalThis.__backupEnv.BUCKET.delete=async()=>{staged=null;};
+ for(let i=0;i<10;i++)db.prepare("INSERT INTO audit_logs(id,organization_id,actor_user_id,action,entity_type,outcome,metadata_json) VALUES(?,'org','editor','test','demo','success',?)").run('large'+i,'x'.repeat(550000));
+ response=await api.POST(request());assert.equal(response.status,200);assert.equal(staged,null);
+ assert.equal(blobs[0].length,5*1024*1024);assert.ok(JSON.parse(stored).tables.audit_logs.length>=10);
  assert.equal(metadata.sha256,createHash('sha256').update(stored).digest('hex'));
  assert.equal(db.prepare("SELECT status FROM backup_runs ORDER BY rowid DESC LIMIT 1").get().status,'completed');
  storageFails=true;response=await api.POST(request());assert.equal(response.status,500);assert.equal(db.prepare("SELECT status FROM backup_runs ORDER BY rowid DESC LIMIT 1").get().status,'failed');
- authorized=false;response=await api.POST(request());assert.equal(response.status,403);assert.equal(db.prepare('SELECT count(*) n FROM backup_runs').get().n,2);
+ authorized=false;response=await api.POST(request());assert.equal(response.status,403);assert.equal(db.prepare('SELECT count(*) n FROM backup_runs').get().n,3);
  db.close();
 });

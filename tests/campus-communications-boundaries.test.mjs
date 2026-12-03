@@ -92,6 +92,7 @@ test('account invitations cannot borrow the school sender for an unconfigured br
 
 test('a standalone campus administrator cannot export an organization backup',async()=>{
   const backup=load(read('app/api/security/backups/route.ts'),{
+    'node:crypto':await import('node:crypto'),
     'cloudflare:workers':{env:{}},
     '../../../../lib/authorization':{authorize:async()=>({organizationWide:false})},
     '../../../../lib/security':{requireSameOrigin:()=>null},

@@ -9,7 +9,7 @@ const badges=load(read('lib/badge-achievements.ts'),{'./mastery-pathways':pathwa
 const certificates=load(read('lib/lms-certificates.ts'),{'./badge-achievements':badges});
 const trial=load(read('lib/learning-trial.ts'),{'./managed-auth':{derivePassword:async()=>({hash:'fictional-hash',salt:'fictional-salt',iterations:100000})},'./badge-achievements':badges,'./lms-certificates':certificates});
 const examples=load(read('lib/lms-curriculum-examples.ts'),{'./learning-trial':trial,'./question-types':load(read('lib/question-types.ts'))});
-function fixture(){const sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('../drizzle',import.meta.url)).filter(n=>/^\d{4}_.*sql$/.test(n)).sort())sql.exec(read('drizzle/'+f));sql.exec("PRAGMA foreign_keys=ON; INSERT INTO organizations(id,name,slug) VALUES('org','The Mentor School','school'),('other','Other school','other'); INSERT INTO users(id,email,display_name) VALUES('admin','admin@test.invalid','Admin'); INSERT INTO campuses(id,organization_id,name,code) VALUES('campus','org','Main','M'); INSERT INTO roles(id,organization_id,key,name) VALUES('teacher-role','org','teacher','Teacher'),('student-role','org','student','Student'),('parent-role','org','parent','Parent');");const prepare=query=>{let args=[];const bound=()=>{const values=[];return{q:query.replace(/\?(\d+)/g,(_,n)=>{values.push(args[Number(n)-1]);return'?';}),values};};return{bind(...v){args=v;return this;},async run(){const b=bound(),r=sql.prepare(b.q).run(...b.values);return{success:true,meta:{changes:Number(r.changes)}};},async first(){const b=bound();return sql.prepare(b.q).get(...b.values)||null;},async all(){const b=bound();return{results:sql.prepare(b.q).all(...b.values)};}};};const db={prepare,async batch(statements){sql.exec('BEGIN');try{const out=[];for(const s of statements)out.push(await s.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};return{sql,db};}
+function fixture(){const sql=new DatabaseSync(':memory:');for(const f of readdirSync(new URL('../drizzle',import.meta.url)).filter(n=>/^\d{4}_.*sql$/.test(n)).sort())sql.exec(read('drizzle/'+f));sql.exec("PRAGMA foreign_keys=ON; INSERT INTO organizations(id,name,slug) VALUES('org','The Mentor School','school'),('other','Other school','other'); INSERT INTO users(id,email,display_name) VALUES('admin','admin@test.invalid','Admin'); INSERT INTO campuses(id,organization_id,name,code) VALUES('campus','org','Main','M'); INSERT INTO roles(id,organization_id,key,name) VALUES('teacher-role','org','teacher','Teacher'),('student-role','org','student','Student'),('parent-role','org','parent','Parent');");const prepare=query=>{let args=[];const bound=()=>{const values=[];return{q:query.replace(/\?(\d+)/g,(_,n)=>{values.push(args[Number(n)-1]);return'?';}),values};};return{query,bind(...v){args=v;return this;},async run(){const b=bound(),r=sql.prepare(b.q).run(...b.values);return{success:true,meta:{changes:Number(r.changes)}};},async first(){const b=bound();return sql.prepare(b.q).get(...b.values)||null;},async all(){const b=bound();return{results:sql.prepare(b.q).all(...b.values)};}};};const db={prepare,async batch(statements){sql.exec('BEGIN');try{const out=[];for(const s of statements)out.push(/^SELECT/i.test(s.query)?await s.all():await s.run());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};return{sql,db};}
 const roles={teacher:'teacher-role',student:'student-role',parent:'parent-role'};
 test('fictional learning trial is relationally valid, idempotent and covers learning sections without touching school settings',async()=>{
  const t=fixture();try{
@@ -78,4 +78,48 @@ test('gradebook average excludes unscored drafts while retaining real zero marks
  assert.equal(gradebookAverage([{status:'draft',percentage:60},{status:'moderated',percentage:100}]),100);
  assert.equal(gradebookAverage([{status:'draft',percentage:null}]),null);
  assert.equal(gradebookAverage([{status:'graded',percentage:NaN},{status:'published',percentage:''}]),null);
+});
+
+test('demo transfer protects real references and moves fictional history once', async () => {
+ const {sql,db}=fixture();
+ try {
+  const trialId=await trial.trialIds('org');
+  const school=load(read('lib/demo-school.ts'));
+  const {transferDemoGroup}=load(read('lib/demo-transfer.ts'),{
+   './demo-school':school,'./demo-session-cleanup':{demoSessionPrefix:async()=>trialId('')},
+   './demo-relations.json':{default:JSON.parse(read('lib/demo-relations.json'))}
+  });
+  sql.exec("INSERT INTO roles(id,organization_id,key,name) VALUES('owner','org','super_administrator','Owner'); INSERT INTO organization_memberships(id,organization_id,user_id) VALUES('membership','org','admin'); INSERT INTO membership_roles(membership_id,role_id) VALUES('membership','owner');");
+  await trial.createLearningTrial(db,'org','admin','campus',roles);
+  const transfer=apply=>transferDemoGroup(db,'org','admin','membership','learning',apply);
+  const preview=await transfer(false);
+  assert.deepEqual(preview.blockers,[]);assert.equal(preview.needsBackup,true);
+  await assert.rejects(transfer(true));
+  sql.exec("INSERT INTO backup_runs(id,organization_id,requested_by,status) VALUES('backup','org','admin','completed')");
+  sql.prepare("INSERT INTO students(id,organization_id,home_campus_id,admission_number,first_name) VALUES('real','org','campus','real','Real')").run();
+  sql.prepare("INSERT INTO enrollments(id,student_id,organization_id,academic_year_id,campus_id,class_id) VALUES('real-enrollment','real','org',?,'campus',?)").run(trialId('year'),trialId('class'));
+  assert.ok((await transfer(false)).blockers.includes('enrollments.class_id'));await assert.rejects(transfer(true));
+  sql.exec("DELETE FROM enrollments WHERE id='real-enrollment'");
+  const moved=await transfer(true);
+  assert.equal(moved.counts.students,1);assert.equal(moved.counts.lms_certificates,1);
+  assert.equal(sql.prepare("SELECT organization_id FROM students WHERE id='real'").get().organization_id,'org');
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM organization_memberships WHERE organization_id=? AND status='suspended'").get(school.demoSchoolId).n,3);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM lms_assessment_versions WHERE json_extract(snapshot_json,'$.questions[0].organization_id')=?").get(school.demoSchoolId).n,6);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+  assert.equal((await transfer(true)).counts.students,undefined);
+ } finally{sql.close();}
+});
+
+test('seven-day access cannot restart after expiry or extend an existing trial',async()=>{
+ const {sql,db}=fixture();
+ try{
+  const {demoWindow}=load(read('lib/demo-access.ts'),{'./subscriptions':{DEMO_DAYS:7}});
+  const start=1_800_000_000_000,end=start+7*86400000;
+  assert.equal((await demoWindow(db,'guest@example.test',false,start)).active,false);
+  assert.deepEqual(await demoWindow(db,' Guest@example.test ',true,start),{active:true,endsAt:end});
+  assert.deepEqual(await demoWindow(db,'guest@example.test',true,end),{active:false,endsAt:end});
+  sql.exec("INSERT INTO organization_memberships(id,organization_id,user_id) VALUES('m','org','admin')");
+  sql.prepare("INSERT INTO organization_subscriptions(id,organization_id,plan,status,amount_pkr,trial_ends_at) VALUES('s','org','demo','trialing',0,?)").run(start+100);
+  assert.equal((await demoWindow(db,'admin@test.invalid',true,start)).endsAt,start+100);
+ }finally{sql.close();}
 });

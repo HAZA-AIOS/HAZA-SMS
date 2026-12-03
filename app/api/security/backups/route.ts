@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { env } from "cloudflare:workers";
 import { authorize } from "../../../../lib/authorization";
 import { enforceRateLimit, requireSameOrigin } from "../../../../lib/security";
@@ -277,63 +278,9 @@ export async function POST(request: Request) {
     .bind(id, auth.organizationId, auth.userId)
     .run();
   try {
-    const snapshot: Record<string, unknown> = {
-      manifest: {
-        version: 2,
-        scope: "organization-database-records",
-        fileBytesIncluded: false,
-        sharedIdentityRecordsIncluded: false,
-        liveProviderCredentialsIncluded: false,
-        organizationId: auth.organizationId,
-        createdAt: new Date(createdAt).toISOString(),
-        tables: [...tenantTables],
-      },
-      tables: {},
-    };
-    const tables = snapshot.tables as Record<string, unknown>;
-    for (const table of tenantTables) {
-      const orgColumn =
-        table === "organizations"
-          ? "id"
-          : table === "campus_settings"
-            ? null
-            : "organization_id";
-      if (table === "campus_settings")
-        tables[table] = (
-          await env.DB.prepare(
-            "SELECT cs.* FROM campus_settings cs JOIN campuses c ON c.id=cs.campus_id WHERE c.organization_id=?1",
-          )
-            .bind(auth.organizationId)
-            .all()
-        ).results;
-      else
-        tables[table] = (
-          await env.DB.prepare(`SELECT * FROM ${table} WHERE ${orgColumn}=?1`)
-            .bind(auth.organizationId)
-            .all()
-        ).results;
-    }
-    tables.student_guardians = (
-      await env.DB.prepare(
-        "SELECT sg.* FROM student_guardians sg JOIN students s ON s.id=sg.student_id WHERE s.organization_id=?1",
-      )
-        .bind(auth.organizationId)
-        .all()
-    ).results;
-    (snapshot.manifest as { tables: string[] }).tables.push(
-      "student_guardians",
-    );
-    tables.assignment_resources = (
-      await env.DB.prepare(
-        "SELECT ar.* FROM assignment_resources ar JOIN assignments a ON a.id=ar.assignment_id WHERE a.organization_id=?1",
-      )
-        .bind(auth.organizationId)
-        .all()
-    ).results;
-    (snapshot.manifest as { tables: string[] }).tables.push(
-      "assignment_resources",
-    );
-    const linkedTables = {
+    const linkedTables:Record<string,string> = {
+      student_guardians: "SELECT sg.* FROM student_guardians sg JOIN students s ON s.id=sg.student_id WHERE s.organization_id=?1",
+      assignment_resources: "SELECT ar.* FROM assignment_resources ar JOIN assignments a ON a.id=ar.assignment_id WHERE a.organization_id=?1",
       study_recipients: "SELECT r.* FROM study_recipients r JOIN study_tasks t ON t.assignment_id=r.assignment_id WHERE t.organization_id=?1",
       study_work_events: "SELECT e.* FROM study_work_events e JOIN study_tasks t ON t.assignment_id=e.assignment_id WHERE t.organization_id=?1",
       campus_memberships:
@@ -345,60 +292,72 @@ export async function POST(request: Request) {
       role_permissions:
         "SELECT rp.* FROM role_permissions rp JOIN roles r ON r.id=rp.role_id WHERE r.organization_id=?1",
     };
-    for (const [table, query] of Object.entries(linkedTables)) {
-      tables[table] = (
-        await env.DB.prepare(query).bind(auth.organizationId).all()
-      ).results;
-      (snapshot.manifest as { tables: string[] }).tables.push(table);
+    const campusTables=await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name IN (${optionalTenantTables.map((_,i)=>`?${i+1}`).join(",")})`).bind(...optionalTenantTables).all<{name:string}>();
+    const queries:Record<string,string>={};
+    for(const table of tenantTables){
+      queries[table]=table==="campus_settings"
+        ? "SELECT cs.* FROM campus_settings cs JOIN campuses c ON c.id=cs.campus_id WHERE c.organization_id=?1"
+        : `SELECT * FROM ${table} WHERE ${table==="organizations"?"id":"organization_id"}=?1`;
     }
-    // This schema is initialized by campus settings on demand. A backup made
-    // before initialization must still work. Provider key material is encrypted.
-    const campusTables = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name IN (${optionalTenantTables.map((_,i)=>`?${i+1}`).join(",")})`)
-      .bind(...optionalTenantTables).all<{name:string}>();
-    const availableCampusTables = new Set(campusTables.results.map(row=>row.name));
-    for(const table of optionalTenantTables){
-      if(!availableCampusTables.has(table))continue;
-      tables[table]=(await env.DB.prepare(`SELECT * FROM ${table} WHERE organization_id=?1`).bind(auth.organizationId).all()).results;
-      (snapshot.manifest as {tables:string[]}).tables.push(table);
+    Object.assign(queries,linkedTables);
+    for(const table of optionalTenantTables)if(campusTables.results.some(r=>r.name===table))
+      queries[table]=`SELECT * FROM ${table} WHERE organization_id=?1`;
+    const manifest={version:2,scope:"organization-database-records",fileBytesIncluded:false,sharedIdentityRecordsIncluded:false,liveProviderCredentialsIncluded:false,organizationId:auth.organizationId,createdAt:new Date(createdAt).toISOString(),tables:Object.keys(queries),rowCounts:{} as Record<string,number>,sha256:""};
+    const digest=createHash("sha256"),encoder=new TextEncoder();
+    const capacity=5*1024*1024,chunk=new Uint8Array(capacity),stagingKey=key+".partial";
+    let used=0,bytes=0;
+    let upload:Awaited<ReturnType<typeof env.BUCKET.createMultipartUpload>>|undefined;
+    const parts:{partNumber:number;etag:string}[]=[];
+    async function append(value:string){
+      const data=encoder.encode(value);digest.update(data);bytes+=data.length;
+      let offset=0;
+      while(offset<data.length){
+        const n=Math.min(capacity-used,data.length-offset);
+        chunk.set(data.subarray(offset,offset+n),used);used+=n;offset+=n;
+        if(used===capacity){
+          upload??=await env.BUCKET.createMultipartUpload(stagingKey);
+          parts.push(await upload.uploadPart(parts.length+1,chunk));used=0;
+        }
+      }
     }
-    (snapshot.manifest as Record<string, unknown>).rowCounts =
-      Object.fromEntries(
-        Object.entries(tables).map(([table, rows]) => [
-          table,
-          (rows as unknown[]).length,
-        ]),
-      );
-    const body = JSON.stringify(snapshot),
-      bytes = new TextEncoder().encode(body).byteLength;
-    const checksum = Array.from(
-      new Uint8Array(
-        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)),
-      ),
-      (byte) => byte.toString(16).padStart(2, "0"),
-    ).join("");
-    await env.BUCKET.put(key, body, {
-      httpMetadata: { contentType: "application/json" },
-      customMetadata: {
-        organizationId: auth.organizationId,
-        backupId: id,
-        sha256: checksum,
-      },
-    });
-    const stored = await env.BUCKET.head(key);
-    if (
-      !stored ||
-      stored.size !== bytes ||
-      stored.customMetadata?.sha256 !== checksum
-    ) {
-      throw new Error("Stored snapshot verification failed");
+    let checksum="";
+    try{
+      await append('{"tables":{');
+      let first=true;
+      for(const [table,query] of Object.entries(queries)){
+        await append((first?"":",")+JSON.stringify(table)+":[");first=false;
+        const pageSize=["api_performance_samples","audit_logs"].includes(table)?400:64;
+        let n=0;
+        for(;;){
+          const page=await env.DB.prepare(query+` ORDER BY 1 LIMIT ${pageSize} OFFSET ${n}`).bind(auth.organizationId).all();
+          for(const row of page.results){await append((n?",":"")+JSON.stringify(row));n++;}
+          if(page.results.length<pageSize)break;
+        }
+        manifest.rowCounts[table]=n;await append("]");
+      }
+      await append('},"manifest":'+JSON.stringify(manifest)+'}');
+      checksum=digest.digest("hex");
+      const options={httpMetadata:{contentType:"application/json"},customMetadata:{organizationId:auth.organizationId,backupId:id,sha256:checksum},sha256:checksum};
+      // Large snapshots reach R2 in fixed-size parts before the verified final write.
+      if(upload){
+        if(used)parts.push(await upload.uploadPart(parts.length+1,chunk.subarray(0,used)));
+        await upload.complete(parts);
+        const staged=await env.BUCKET.get(stagingKey);
+        if(!staged||staged.size!==bytes)throw Error("Backup staging verification failed");
+        await env.BUCKET.put(key,staged.body,options);
+      }else await env.BUCKET.put(key,new TextDecoder().decode(chunk.subarray(0,used)),options);
+    }finally{
+      if(upload){await upload.abort().catch(()=>{});await env.BUCKET.delete(stagingKey);}
     }
-    (snapshot.manifest as Record<string, unknown>).sha256 = checksum;
+    const stored=await env.BUCKET.head(key);
+    if(!stored||stored.size!==bytes||stored.customMetadata?.sha256!==checksum)throw Error("Stored snapshot verification failed");
+    manifest.sha256=checksum;
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE backup_runs SET status='completed',r2_key=?1,manifest_json=?2,size_bytes=?3,checksum_sha256=?4,integrity_status='verified',verified_at=unixepoch()*1000,completed_at=unixepoch()*1000 WHERE id=?5 AND organization_id=?6",
       ).bind(
         key,
-        JSON.stringify(snapshot.manifest),
+        JSON.stringify(manifest),
         bytes,
         checksum,
         id,
