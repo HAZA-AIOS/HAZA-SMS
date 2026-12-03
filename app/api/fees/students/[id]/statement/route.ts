@@ -31,7 +31,7 @@ export async function GET(
     FROM students s
     LEFT JOIN enrollments e ON e.student_id=s.id AND e.organization_id=s.organization_id AND e.campus_id=?3 AND ((e.status='active' AND s.enrollment_status NOT IN ('archived','withdrawn')) OR (s.home_campus_id=?3 AND s.enrollment_status IN ('archived','withdrawn')))
     JOIN campuses c ON c.id=?3 AND c.organization_id=s.organization_id LEFT JOIN academic_years y ON y.id=e.academic_year_id AND y.organization_id=s.organization_id
-    LEFT JOIN classes cl ON cl.id=e.class_id AND cl.organization_id=s.organization_id AND cl.campus_id=e.campus_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=s.organization_id LEFT JOIN sections se ON se.id=e.section_id AND se.organization_id=s.organization_id AND se.class_id=e.class_id
+    LEFT JOIN classes cl ON cl.id=e.class_id AND cl.organization_id=s.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=s.organization_id LEFT JOIN sections se ON se.id=e.section_id AND se.organization_id=s.organization_id AND se.class_id=e.class_id
     WHERE s.id=?1 AND s.organization_id=?2
       AND (e.id IS NOT NULL OR (s.home_campus_id=?3 AND s.enrollment_status IN ('archived','withdrawn')))
     ORDER BY e.id IS NULL,coalesce(e.ended_on,e.enrolled_on,'') DESC,e.updated_at DESC,e.id LIMIT 1`,

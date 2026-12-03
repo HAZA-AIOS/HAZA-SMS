@@ -43,6 +43,7 @@ test('student statements and employee profiles enforce selection when opened dir
   f.setAuth({campuses:[{id:'campus'},{id:'campus2'}],allowedCampusIds:new Set(['campus','campus2']),permissions:new Set(['staff.view','reports.export','fees.print'])});
   f.sql.exec(`INSERT INTO organization_settings(organization_id,address) VALUES('org','Head office only');
     INSERT INTO campus_settings(campus_id,address) VALUES('campus','Local Road');
+    UPDATE classes SET campus_id='campus2' WHERE id='class' AND organization_id='org';
     INSERT INTO staff(id,organization_id,campus_id,employee_number,first_name,last_name,phone,designation,joined_on,created_by)
     VALUES('employee','org','campus','E01','Example','Employee','0','Teacher','2025-04-01','teacher');`);
   const common={'cloudflare:workers':{env:f.env}};
@@ -63,6 +64,7 @@ test('student statements and employee profiles enforce selection when opened dir
     for(const [get,variant] of [[fee,'student-wide'],[employee,'employee']]){
       const response=await get();assert.equal(response.status,200,await response.clone().text());
       const html=await response.text();assert.ok(html.includes('Local Road'));assert.ok(!html.includes('Head office only'));assert.ok(html.includes('data-layout="'+variant+'"'));
+      if(variant==='student-wide')assert.ok(html.includes('<dd dir="auto">Grade 6</dd>'));
     }
   }
   f.setAuth({activeCampusId:'campus2'});assert.equal((await fee()).status,404);assert.equal((await employee()).status,404);
