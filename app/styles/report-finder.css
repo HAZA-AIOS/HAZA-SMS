@@ -9,3 +9,18 @@
 .statement-finder nav,.report-pages {display:flex;align-items:center;justify-content:space-between;gap:.7rem}
 .report-pages {padding:.5rem .75rem}.report-pages button:disabled,.statement-finder button:disabled {opacity:.5}
 @media(max-width:640px){.finder-filters {grid-template-columns:1fr}}
+/* Match the viewport dimensions inside the scaled dashboard, with a fixed heading. */
+.tms-dashboard dialog[aria-labelledby="report-title"] {
+  zoom:1.1764705882352942;
+  width:100vw;height:100dvh;
+}
+.tms-dashboard dialog[aria-labelledby="report-title"] > div {
+  width:70vw;max-width:calc(100vw - 2rem);max-height:88dvh;
+  background:var(--dash-surface);color:var(--dash-text);border-color:var(--dash-border-strong);
+}
+.tms-dashboard dialog[aria-labelledby="report-title"] > div > header {flex:none;background:var(--dash-surface-raised);border-bottom:1px solid var(--dash-border)}
+.tms-dashboard dialog[aria-labelledby="report-title"] > div > header :is(h2,p) {color:var(--dash-text)}
+.tms-dashboard dialog[aria-labelledby="report-title"] > div > .overflow-y-auto {min-height:0}
+@media(max-width:767px){
+  .tms-dashboard dialog[aria-labelledby="report-title"] > div {width:calc(100vw - 1.5rem);max-width:100%;max-height:92dvh}
+}
