@@ -80,7 +80,7 @@ test("dashboard loaders follow the selected campus without losing organization s
   );
   assert.match(
     page,
-    /loadAdmissionsData\([\s\S]{0,100}refreshedAccess\.organizationId,[\s\S]{0,100}refreshedAccess\.activeCampusId/,
+    /loadAdmissionsData\(\s*refreshedAccess\.organizationId,\s*dashboardCampusId\(refreshedAccess\)/,
   );
   assert.match(
     page,

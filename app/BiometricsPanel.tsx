@@ -895,7 +895,7 @@ export default function BiometricsPanel() {
             ))}
           </section>
           <SearchFirstList label="records"><section className="config-card biometric-register">
-            <h2>Recognition audit</h2>
+            <h2>{data?.collective ? "Cross-campus recognition audit" : "Recognition audit"}</h2>
             {data?.events.length ? (
               data.events.map((event) => (
                 <article key={event.id}>
