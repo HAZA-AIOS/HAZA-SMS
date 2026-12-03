@@ -53,6 +53,7 @@ export default function AccessControlPanel({data}:{data:AccessData}) {
   const [issuedUsernames,setIssuedUsernames]=useState<Set<string>>(()=>new Set());
   const [category,setCategory] = useState<AccountCategory>("all");
   const [query,setQuery] = useState("");
+  const [browsing,setBrowsing] = useState(false);
   const [message,setMessage] = useState("");
   const [busy,setBusy] = useState(false);
   const [accountType,setAccountType] = useState("student");
@@ -114,9 +115,10 @@ export default function AccessControlPanel({data}:{data:AccessData}) {
   const searchResults = useMemo(()=>{
     const users=data.users.filter(user=>category==="all"||userCategory(user)===category);
     const unlinked=[...data.students.map(record=>({...record,accountType:"student"})),...data.guardians.map(record=>({...record,accountType:"parent"})),...data.staff.map(record=>({...record,accountType:record.kind==="teaching"?"teacher":"staff"}))].filter(record=>category==="all"||record.accountType===category);
+    if (!query.trim()) return {users,records:unlinked,possible:false};
     const matchedUsers=users.filter(user=>accessSearchMatches(query,[user.name,user.linked_name,user.email,user.username,user.roles,user.linked_record,user.related_students]));
     const matchedRecords=unlinked.filter(record=>accessSearchMatches(query,[record.name,record.reference,record.detail]));
-    if(matchedUsers.length||matchedRecords.length||!query.trim())return {users:matchedUsers,records:matchedRecords,possible:false};
+    if(matchedUsers.length||matchedRecords.length)return {users:matchedUsers,records:matchedRecords,possible:false};
     return {users:users.filter(user=>possibleAccessNameMatch(query,user.linked_name||user.name)),records:unlinked.filter(record=>possibleAccessNameMatch(query,record.name)),possible:true};
   },[category,data.users,data.students,data.guardians,data.staff,query]);
   const filteredUsers=searchResults.users;
@@ -138,8 +140,8 @@ export default function AccessControlPanel({data}:{data:AccessData}) {
     {tab==="users"&&<div className="access-layout" style={{gridTemplateColumns:"minmax(0,1fr)"}}>
       <section className="access-card wide">
         <div className="card-title"><div><h2>Account list</h2><p>Search by real name, username, official ID or related student. Records without a login are labelled separately.</p></div></div>
-        {category==="parent"&&data.canNumberFamilies&&<button type="button" disabled={busy} onClick={numberFamilyAccounts}>Assign campus family usernames</button>}<div className="account-toolbar"><div className="account-category-tabs">{categories.map((item)=><button key={item.key} className={category===item.key?"active":""} onClick={()=>setCategory(item.key)}>{item.label}<b>{data.users.filter((user)=>item.key==="all"||userCategory(user)===item.key).length}</b></button>)}</div><label className="account-search">🔎<input value={query} onChange={(event)=>setQuery(event.target.value)} placeholder="Search name, username, student or employee ID…" aria-label="Search accounts and school records" autoComplete="off"/></label></div>
-        {query.trim()?<div role="region" aria-label="Account search results" aria-live="polite"><p role="status" className="empty-account-list">{filteredUsers.length+searchResults.records.length} matching record(s){searchResults.possible?" · No exact match. Possible name matches below; verify the full name and official ID.":""}</p><div className="access-table account-table">
+        {category==="parent"&&data.canNumberFamilies&&<button type="button" disabled={busy} onClick={numberFamilyAccounts}>Assign campus family usernames</button>}<div className="account-toolbar"><div className="account-category-tabs">{categories.map((item)=><button key={item.key} className={category===item.key?"active":""} onClick={()=>setCategory(item.key)}>{item.label}<b>{data.users.filter((user)=>item.key==="all"||userCategory(user)===item.key).length}</b></button>)}</div><label className="account-search">🔎<input value={query} onFocus={()=>setBrowsing(true)} onChange={(event)=>{setBrowsing(true);setQuery(event.target.value);}} placeholder="Search name, username, student or employee ID…" aria-label="Search accounts and school records" autoComplete="off"/></label></div>
+        {browsing?<div role="region" aria-label="Account search results" aria-live="polite"><p role="status" className="empty-account-list">{filteredUsers.length+searchResults.records.length} matching record(s){searchResults.possible?" · No exact match. Possible name matches below; verify the full name and official ID.":""}</p><div className="access-table account-table">
           <div className="table-row table-head"><span>Name / type</span><span>Linked record</span><span>Username / password</span><span>Role / campus</span><span>Status</span><span>Actions</span></div>
           {filteredUsers.slice(0,50).map((user)=><div className="account-row-wrap" key={user.membership_id}>
             <div className="table-row">
@@ -165,7 +167,7 @@ export default function AccessControlPanel({data}:{data:AccessData}) {
           </div>)}
           {searchResults.records.slice(0,Math.max(0,50-filteredUsers.length)).map(record=><div className="table-row" key={record.accountType+record.id}><span><strong>{record.name}</strong><small>{record.accountType} · official school record</small></span><span><strong>{record.reference}</strong><small>{record.detail||"School record"}</small></span><span>No login created</span><span>Not assigned</span><span>No account</span><span><button type="button" onClick={()=>openCreate(record)} aria-label={`Prepare account for ${record.name}`}>Create account</button></span></div>)}
           {!filteredUsers.length&&!searchResults.records.length?<p className="empty-account-list">No matching accounts or eligible school records. Try part of the real name or the official ID.</p>:null}
-        </div>{filteredUsers.length+searchResults.records.length>50&&<p className="empty-account-list">Showing the first 50 results. Refine the search to find a specific person.</p>}</div>:<p className="empty-account-list">Start typing to find accounts and school records. Results appear automatically.</p>}
+        </div>{filteredUsers.length+searchResults.records.length>50&&<p className="empty-account-list">Showing the first 50 results. Refine the search to find a specific person.</p>}</div>:<p className="empty-account-list">Click the search box to browse accounts and school records, then type to narrow the list.</p>}
       </section>
     </div>}
 

@@ -30,13 +30,13 @@ test("organization-wide student directory loads every accessible campus", async 
   );
 });
 
-test("enrolled and archived students use separate paginated directories", async () => {
+test("non-archived and archived directories are labelled according to the records they contain", async () => {
   const page = await read("app/page.tsx");
   const panel = await read("app/StudentDirectoryPanel.tsx");
   const route = await read("app/api/students/route.ts");
   const styles = await read("app/globals.css");
   assert.match(page, /s\.enrollment_status<>'archived'/);
-  assert.match(panel, /Enrolled students/);
+  assert.match(panel, /Non-archived students/);
   assert.match(panel, /Archived students/);
   assert.match(panel, /directory=current/);
   assert.match(panel, /query\.set\("directory", view\)/);
