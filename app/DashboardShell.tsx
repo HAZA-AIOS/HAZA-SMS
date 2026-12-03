@@ -22,6 +22,7 @@ import type { PayrollData } from "./PayrollPanel";
 import type { AcademicsData } from "./AcademicsPanel";
 import type { CampusChoice } from "../lib/authorization";
 import { cn } from "./ui/TailwindPrimitives";
+import { navigateDashboardTabs } from "../lib/dashboard-tabs";
 import {DashboardAppearanceControl,useDashboardAppearance} from "./DashboardAppearance";
 import {dashboardThemeBootstrap,type DashboardTheme} from "../lib/dashboard-theme";
 import "./styles/dashboard-mint.css";
@@ -1008,6 +1009,7 @@ export default function DashboardShell({
       <section
         className="dashboard-workspace min-h-screen px-4 pb-8 pt-20 transition-[margin] duration-200 sm:px-5 lg:px-6"
         aria-label="Workspace"
+        onKeyDown={navigateDashboardTabs}
       >
         <Suspense
           fallback={
