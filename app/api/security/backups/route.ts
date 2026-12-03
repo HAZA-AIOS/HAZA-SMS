@@ -250,7 +250,7 @@ const tenantTables = [
   "audit_logs",
 ] as const;
 const optionalTenantTables = [
-  "finance_opening_income", "finance_cash_cutoff",
+  "finance_opening_income", "finance_cash_cutoff", "finance_report_budgets",
   "campus_whatsapp_connections", "campus_whatsapp_consents", "campus_whatsapp_delivery",
   "email_campus_connections", "email_campus_templates", "email_campus_preferences",
   "email_campus_rules", "email_campus_events",

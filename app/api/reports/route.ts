@@ -1,3 +1,8 @@
+import {readReportRows} from "../../../lib/report-finance-read";
+import {financialReports} from "../../../lib/financial-statement-reports";
+import {additionalRegisters} from "../../../lib/additional-report-registers";
+import {criteriaReportSource} from "../../../lib/report-operational-criteria";
+import {selectReport,selectionSpec,reportPeriod,reportControls,SelectionError,type ReportSource} from "../../../lib/report-selection";
 import {loadReportIdentity,reportMoney} from "../../../lib/report-identity";
 import {registerReport} from "../../../lib/register-report";
 import {renderReport,reportTable} from "../../../lib/report-layout";
@@ -23,6 +28,7 @@ type Column = {
   label: string;
   type?: "money" | "date" | "status";
 };
+const extraReports=[...financialReports,...additionalRegisters,...operationalReports];
 const reports: ReportMeta[] = [
   {
     key: "admissions.list",
@@ -242,7 +248,7 @@ const reports: ReportMeta[] = [
     icon: "📢",
     permission: "communications.view",
   },
-  ...operationalReports.map(({ key, category, title, description, icon, permission, snapshot }) =>
+  ...extraReports.map(({ key, category, title, description, icon, permission, snapshot }) =>
     ({ key, category, title, description, icon, permission, snapshot })),
   { key: "staff.profile", category: "Employees", title: "Individual Employee Report",
     description: "Find an employee and print their employment profile.", icon: "🪪", permission: "staff.view", snapshot: true },
@@ -250,36 +256,17 @@ const reports: ReportMeta[] = [
     description: "Find a student and open their complete printable statement, including historical ledger entries, invoices and receipts.",
     icon: "📄", permission: "fees.print", snapshot: true },
 ];
-const iso = /^\d{4}-\d{2}-\d{2}$/;
+
 const clean = (v: string | null, n = 80) => (v ?? "").trim().slice(0, n);
 const csv = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
 
 
-async function runReport(
-  key: string,
-  organizationId: string,
-  campusId: string,
-  from: string,
-  to: string,
-  offset: number | null,
-) {
-  const bind = [organizationId, campusId, from, to] as const;
+function sourceFor(key:string,params:URLSearchParams):ReportSource {
+  const adapted=criteriaReportSource(key,params);
+  if(adapted)return adapted;
   let columns: Column[] = [],
     sql = "";
   switch (key) {
-    case "admissions.list":
-      columns = [
-        { key: "application", label: "Application" },
-        { key: "student", label: "Student" },
-        { key: "guardian", label: "Guardian" },
-        { key: "phone", label: "Phone" },
-        { key: "campus", label: "Campus" },
-        { key: "class", label: "Class" },
-        { key: "status", label: "Status", type: "status" },
-        { key: "submitted", label: "Submitted", type: "date" },
-      ];
-      sql = `SELECT a.application_number application,trim(a.child_first_name||' '||coalesce(a.child_last_name,'')) student,a.guardian_name guardian,a.primary_phone phone,c.name campus,coalesce(cl.name,'Not selected') class,a.status,coalesce(a.submitted_on,date(a.created_at/1000,'unixepoch')) submitted FROM admission_applications a JOIN campuses c ON c.id=a.campus_id LEFT JOIN classes cl ON cl.id=a.applying_class_id WHERE a.organization_id=?1 AND (?2='' OR a.campus_id=?2) AND date(a.created_at/1000,'unixepoch') BETWEEN ?3 AND ?4 ORDER BY a.created_at DESC`;
-      break;
     case "admissions.enquiries":
       columns = [
         { key: "enquiry", label: "Enquiry" },
@@ -292,19 +279,6 @@ async function runReport(
         { key: "follow_up", label: "Follow-up", type: "date" },
       ];
       sql = `SELECT e.enquiry_number enquiry,trim(e.child_first_name||' '||coalesce(e.child_last_name,'')) student,e.guardian_name guardian,e.primary_phone phone,c.name campus,e.priority,e.status,e.next_follow_up_on follow_up FROM admission_enquiries e JOIN campuses c ON c.id=e.campus_id WHERE e.organization_id=?1 AND (?2='' OR e.campus_id=?2) AND date(e.created_at/1000,'unixepoch') BETWEEN ?3 AND ?4 ORDER BY e.created_at DESC`;
-      break;
-    case "academics.enrollments":
-      columns = [
-        { key: "admission", label: "Admission No." },
-        { key: "student", label: "Student" },
-        { key: "campus", label: "Campus" },
-        { key: "academic_year", label: "Academic Year" },
-        { key: "class", label: "Class" },
-        { key: "section", label: "Section" },
-        { key: "roll_number", label: "Roll No." },
-        { key: "status", label: "Status", type: "status" },
-      ];
-      sql = `SELECT s.admission_number admission,trim(s.first_name||' '||coalesce(s.last_name,'')) student,c.name campus,y.name academic_year,coalesce(g.name||' · ','')||coalesce(cl.name,'Not assigned') class,coalesce(sec.name,'—') section,coalesce(e.roll_number,'—') roll_number,e.status FROM enrollments e JOIN students s ON s.id=e.student_id JOIN campuses c ON c.id=e.campus_id JOIN academic_years y ON y.id=e.academic_year_id LEFT JOIN classes cl ON cl.id=e.class_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id LEFT JOIN sections sec ON sec.id=e.section_id WHERE e.organization_id=?1 AND (?2='' OR e.campus_id=?2) AND coalesce(e.enrolled_on,date(e.created_at/1000,'unixepoch')) BETWEEN ?3 AND ?4 ORDER BY c.name,cl.sort_order,sec.name,s.first_name`;
       break;
     case "academics.transfers":
       columns = [
@@ -328,7 +302,7 @@ async function runReport(
         { key: "teachers", label: "Assigned Teachers" },
         { key: "status", label: "Status", type: "status" },
       ];
-      sql = `SELECT s.code,s.name subject,s.subject_type type,coalesce(c.name,'All campuses') campus,count(DISTINCT a.staff_id) teachers,s.status FROM subjects s LEFT JOIN campuses c ON c.id=s.campus_id LEFT JOIN teacher_subject_assignments a ON a.subject_id=s.id AND a.status='active' WHERE s.organization_id=?1 AND (?2='' OR s.campus_id IS NULL OR s.campus_id=?2) GROUP BY s.id ORDER BY s.name`;
+      sql = `SELECT s.code,s.name subject,s.subject_type type,coalesce(c.name,'All campuses') campus,count(DISTINCT a.staff_id) teachers,s.status FROM subjects s LEFT JOIN campuses c ON c.id=s.campus_id LEFT JOIN teacher_subject_assignments a ON a.subject_id=s.id AND a.organization_id=s.organization_id AND (?2='' OR a.campus_id=?2) AND a.status='active' WHERE s.organization_id=?1 AND (?2='' OR s.campus_id IS NULL OR s.campus_id=?2) GROUP BY s.id ORDER BY s.name`;
       break;
     case "academics.strength":
       columns = [
@@ -457,7 +431,6 @@ async function runReport(
       ];
       sql = `SELECT trim(s.first_name||' '||coalesce(s.last_name,'')) employee,c.name campus,l.name leave_type,r.starts_on starts,r.ends_on ends,r.total_days days,r.status,r.reason FROM staff_leave_requests r JOIN staff s ON s.id=r.staff_id JOIN campuses c ON c.id=r.campus_id JOIN leave_types l ON l.id=r.leave_type_id WHERE r.organization_id=?1 AND (?2='' OR r.campus_id=?2) AND r.starts_on<=?4 AND r.ends_on>=?3 ORDER BY r.starts_on DESC`;
       break;
-    case "fees.receipts":
     case "fees.collection":
       columns = [
         { key: "date", label: "Date", type: "date" },
@@ -470,21 +443,6 @@ async function runReport(
         { key: "status", label: "Status", type: "status" },
       ];
       sql = `SELECT p.payment_date date,p.receipt_number receipt,trim(s.first_name||' '||coalesce(s.last_name,'')) student,s.admission_number admission,c.name campus,p.payment_method method,p.amount,p.status FROM fee_payments p JOIN students s ON s.id=p.student_id JOIN campuses c ON c.id=p.campus_id WHERE p.organization_id=?1 AND (?2='' OR p.campus_id=?2) AND p.payment_date BETWEEN ?3 AND ?4 AND p.status='posted' ORDER BY p.payment_date DESC,p.receipt_number`;
-      break;
-    case "fees.receivables":
-      columns = [
-        { key: "invoice", label: "Invoice" },
-        { key: "student", label: "Student" },
-        { key: "admission", label: "Admission No." },
-        { key: "campus", label: "Campus" },
-        { key: "month", label: "Billing Month" },
-        { key: "due", label: "Due Date", type: "date" },
-        { key: "total", label: "Total", type: "money" },
-        { key: "paid", label: "Paid", type: "money" },
-        { key: "balance", label: "Balance", type: "money" },
-        { key: "status", label: "Status", type: "status" },
-      ];
-      sql = `SELECT i.invoice_number invoice,trim(s.first_name||' '||coalesce(s.last_name,'')) student,s.admission_number admission,c.name campus,i.billing_month month,i.due_on due,i.total_amount total,i.paid_amount paid,i.balance_amount balance,i.status FROM fee_invoices i JOIN students s ON s.id=i.student_id JOIN campuses c ON c.id=i.campus_id WHERE i.organization_id=?1 AND (?2='' OR i.campus_id=?2) AND i.due_on BETWEEN ?3 AND ?4 AND i.balance_amount>0 ORDER BY i.due_on,s.first_name`;
       break;
     case "finance.expenses":
       columns = [
@@ -565,20 +523,13 @@ async function runReport(
       sql = `SELECT a.title,coalesce(c.name,'All campuses') campus,a.audience,a.priority,a.status,CASE WHEN a.published_at IS NULL THEN '—' ELSE datetime(a.published_at/1000,'unixepoch') END published,CASE WHEN a.expires_at IS NULL THEN '—' ELSE datetime(a.expires_at/1000,'unixepoch') END expires FROM communication_announcements a LEFT JOIN campuses c ON c.id=a.campus_id WHERE a.organization_id=?1 AND (?2='' OR a.campus_id IS NULL OR a.campus_id=?2) AND date(a.created_at/1000,'unixepoch') BETWEEN ?3 AND ?4 ORDER BY a.created_at DESC`;
       break;
     default: {
-      const definition = operationalReports.find(r => r.key === key);
+      const definition = extraReports.find(r => r.key === key);
       if (!definition) throw new Error("Unknown report");
       columns = definition.columns;
       sql = definition.sql;
     }
   }
-  const usedBindings = (sql.match(/\?[1-4]/g) ?? []).map((value) =>
-    Number(value.slice(1)),
-  );
-  const bindingCount = usedBindings.length ? Math.max(...usedBindings) : 0;
-  const result = await env.DB.prepare(sql + (offset === null ? "" : ` LIMIT 101 OFFSET ${offset}`))
-    .bind(...bind.slice(0, bindingCount))
-    .all<Record<string, unknown>>();
-  return { columns, rows: offset === null ? result.results : result.results.slice(0,100), hasMore: offset !== null && result.results.length>100 };
+  return {sql,columns};
 }
 
 export async function GET(request: Request) {
@@ -604,7 +555,7 @@ export async function GET(request: Request) {
     const settings=await env.DB.prepare("SELECT currency FROM organization_settings WHERE organization_id=?1").bind(auth.organizationId).first<{currency:string}>();
     return Response.json(
       {
-        currency:settings?.currency||"", reports: available,
+        currency:settings?.currency||"", reports: available, canManageBudget:auth.permissions.has("finance.accounts"),
         campuses,
         defaultCampusId: auth.activeCampusId,
         allCampuses: auth.organizationWide && !auth.activeCampusId,
@@ -644,6 +595,7 @@ export async function GET(request: Request) {
       WHERE organization_id=?1 AND id=?2 AND (?3='' OR campus_id=?3)`).bind(auth.organizationId,id,campusId).first<Record<string,string>>();
     if(!person || !auth.allowedCampusIds.has(person.campus_id))return new Response("Employee not found",{status:404});
     const identity=await loadReportIdentity(env.DB,auth.organizationId,person.campus_id);
+    if(url.searchParams.get("header")==="plain")identity.logo="";
     const html=renderReport({identity,layout:"employee",title:report.title,photoId:person.photo_asset_id,
       facts:[["Joining date",person.joined_on],["Employee name",person.name],["Guardian name",""],["Designation",person.designation]],
       values:[["Employee no.",person.employee_number],["Department",person.department],["Status",person.status]],
@@ -657,24 +609,20 @@ export async function GET(request: Request) {
     return Response.json({students:matches.results.slice(0,25),hasMore:matches.results.length>25},
       {headers:{"cache-control":"private, no-store"}});
   }
-  const today = new Date().toISOString().slice(0, 10),
-    from = iso.test(url.searchParams.get("from") ?? "")
-      ? url.searchParams.get("from")!
-      : `${today.slice(0, 4)}-01-01`,
-    to = iso.test(url.searchParams.get("to") ?? "")
-      ? url.searchParams.get("to")!
-      : today;
-  if (!report.snapshot && to < from)
-    return Response.json(
-      { error: "The end date must not be before the start date." },
-      { status: 400 },
-    );
-  const data = await runReport(key, auth.organizationId, campusId, from, to, format === "json" ? offset : null);
-  if (format === "json")
-    return Response.json(
-      { report, filters: { campusId, from, to }, ...data },
-      { headers: { "cache-control": "private, no-store" } },
-    );
+  if(!["json","print","csv"].includes(format))return Response.json({error:"Unsupported report format."},{status:400});
+  try {
+  const params=url.searchParams;
+  for(const field of reportControls(key))if(!params.get(field.key))params.set(field.key,field.choices[0].value);
+  const source=sourceFor(key,params);
+  const spec=selectionSpec(key,source);
+  if(params.get("setup")==="1")return Response.json({spec},{headers:{"cache-control":"private, no-store"}});
+  const {from,to,period}=reportPeriod(key,!!report.snapshot,params,new Date().toISOString().slice(0,10));
+  const option=params.get("option")||undefined;
+  const statement=selectReport(key,source,params,[auth.organizationId,campusId,from,to],format==="json"?offset:null,option);
+  const rows=await readReportRows(key,statement.sql,statement.bindings);
+  if(option)return Response.json({options:rows.slice(0,50).map(row=>row.value),hasMore:rows.length>50},{headers:{"cache-control":"private, no-store"}});
+  const data={columns:statement.columns,rows:format==="json"?rows.slice(0,100):rows,hasMore:format==="json"&&rows.length>100};
+  if(format==="json")return Response.json({report,filters:{campusId,from,to},...data},{headers:{"cache-control":"private, no-store"}});
   await env.DB.prepare(
     "INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome,metadata_json) VALUES (?1,?2,?3,?4,'report.export','report',?5,'success',?6)",
   )
@@ -708,10 +656,18 @@ export async function GET(request: Request) {
       { status: 400 },
     );
   const identity=await loadReportIdentity(env.DB,auth.organizationId,campusId);
-  const rows=data.rows.map(row=>Object.fromEntries(data.columns.map(col=>[col.key,col.type==="money"?reportMoney(row[col.key],identity.currency):row[col.key]])));
-  const values:Array<[string,string]>=[["Records",String(rows.length)]];
-  if(!report.snapshot)values.push(["From",from],["To",to]);
+  if(params.get("header")==="plain")identity.logo="";
+  const printedRows=data.rows.map(row=>Object.fromEntries(data.columns.map(col=>[col.key,col.type==="money"?reportMoney(row[col.key],identity.currency):row[col.key]])));
+  const values:Array<[string,string]>=[["Records",String(printedRows.length)]];
+  if(period!=="all")values.push(["From",from],["To",to]);
+  for(const field of spec.controls){const choice=field.choices.find(c=>c.value===params.get(field.key));if(choice)values.push([field.label,choice.label]);}
+  values.push(...statement.labels);
   const official=["Academics","Assessment","Attendance","Admissions","Timetable"].includes(report.category);
-  const html=registerReport(request,identity,report.title,data.columns.map(c=>[c.key,c.label]),rows,values,official);
+  const html=registerReport(request,identity,report.title,data.columns.map(c=>[c.key,c.label]),printedRows,values,official,"",/^(financial|capital|assets)\./.test(key)?report.description:"",key==="financial.vouchers"&&!params.get("group")&&params.get("voucherPrint")!=="register");
   return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"private, no-store","x-frame-options":"DENY"}});
+  }catch(error){
+    if(error instanceof SelectionError)return Response.json({error:error.message},{status:400});
+    console.error("report_generation_failed",key,error instanceof Error?error.message:"unknown");
+    return Response.json({error:"This report could not be prepared. Please try again."},{status:503,headers:{"cache-control":"private, no-store"}});
+  }
 }

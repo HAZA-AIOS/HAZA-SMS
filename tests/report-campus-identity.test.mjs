@@ -55,6 +55,8 @@ test('student statements and employee profiles enforce selection when opened dir
     [feeBase+'student-report-print']:load(read('lib/student-report-print.ts'),{'./report-layout':layout})});
   const reportsBase='../../../lib/';
   const center=load(read('app/api/reports/route.ts'),{...common,...reportDeps(reportsBase),[reportsBase+'authorization']:auth,
+    ...Object.fromEntries(['additional-report-registers','financial-statement-reports','report-selection','report-operational-criteria'].map(name=>[reportsBase+name,load(read('lib/'+name+'.ts'))])),
+    [reportsBase+'report-finance-read']:{readReportRows:async(key,sql,args)=>(await f.env.DB.prepare(sql).bind(...args).all()).results},
     [reportsBase+'security']:{safeMetadata:JSON.stringify},[reportsBase+'operational-reports']:load(read('lib/operational-reports.ts')),
     [reportsBase+'student-statement-search']:load(read('lib/student-statement-search.ts'))});
   const fee=(id='student',extra='')=>stmt.GET(new Request('https://school.test/statement?orientation=landscape'+extra),{params:Promise.resolve({id})});

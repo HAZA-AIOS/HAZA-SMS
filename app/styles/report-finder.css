@@ -24,3 +24,10 @@
 @media(max-width:767px){
   .tms-dashboard dialog[aria-labelledby="report-title"] > div {width:calc(100vw - 1.5rem);max-width:100%;max-height:92dvh}
 }
+
+.report-criteria{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));align-items:end;gap:.85rem 1rem;background:var(--dash-surface,transparent);border:1px solid var(--dash-border,#505367);border-radius:.75rem;padding:1rem}
+.report-control{display:flex;flex-direction:column;gap:.3rem;min-width:0;font-size:.875rem;font-weight:600;color:inherit}
+.report-control input,.report-control select{width:100%;min-height:2.7rem;border:1px solid var(--dash-border,#505367);border-radius:.5rem;padding:.55rem .65rem;font:inherit;font-weight:400;color:inherit;background:var(--dash-surface-soft,#15182e)}
+.report-picker{position:relative}.report-options{position:absolute;top:100%;left:0;right:0;z-index:12;max-height:15rem;overflow:auto;background:var(--dash-surface-raised,#15182e);color:inherit;border:1px solid var(--dash-border,#505367);border-radius:.5rem;box-shadow:0 .5rem 1rem #0003}
+.report-options button,.report-options small{display:block;text-align:start;width:100%;padding:.55rem .65rem;font-size:.9rem}.report-options button:focus-visible,.report-options button:hover,.report-options button[aria-pressed=true]{background:var(--active-bg,#464379);color:white}.report-options nav{display:flex}.report-run{grid-column:1/-1;display:flex;justify-content:flex-end}.report-budget{margin-top:1rem}.report-budget summary{cursor:pointer;font-weight:600;padding:.5rem 0}.report-budget form{display:grid;gap:.75rem;align-items:end;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}
+.report-budget-button{background:var(--dash-surface-soft,#15182e);color:inherit;padding:.7rem 1rem;border:1px solid var(--dash-border,#505367);border-radius:.5rem;font-weight:600}.report-budget button:disabled{opacity:.55}

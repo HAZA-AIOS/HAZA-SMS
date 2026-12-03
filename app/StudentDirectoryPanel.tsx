@@ -2368,6 +2368,8 @@ export default function StudentDirectoryPanel({
                           Transfer certificate
                         </option>
                         <option value="medical">Medical record</option>
+                        <option value="signed_disclaimer">Signed disclaimer</option>
+                        <option value="permission_slip">Permission slip</option>
                         <option value="other">Other</option>
                       </select>
                     </label>

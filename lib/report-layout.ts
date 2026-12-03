@@ -66,6 +66,7 @@ function person(options: ReportOptions): string {
 
 function stylesheet(landscape: boolean): string {
   return `
+.voucher-copy{break-inside:avoid;margin:0 0 8mm}.voucher-copy + .voucher-copy{border-top:1px dashed #788597;padding-top:4mm}.voucher-copy h3{margin:.25rem 0 .55rem}
 @page {size:A4 ${landscape?"landscape":"portrait"};margin:7mm 7mm 12mm;@bottom-center{content:"Page " counter(page) " of " counter(pages);font:9pt Arial,sans-serif;color:#262925}}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;background:#eef0f1;color:#141913;font:10pt/1.35 Arial,"Noto Sans Arabic",sans-serif}
