@@ -68,7 +68,8 @@ export default function ReportCriteriaFields({reportKey,snapshot,query,values,ch
     {!!spec.groups.length&&<Menu label="Group by" value={group} onChange={v=>change("group",v)} options={[{...collective,label:"Individual records"},...spec.groups]}/>}
     <Menu label="Sort by" value={values.sort||""} onChange={v=>change("sort",v)} options={[{value:"",label:"Report default"},...sortOptions.map(f=>({value:f.key,label:f.label}))]}/>
     {!!values.sort&&<Menu label="Sort order" value={values.direction||"asc"} onChange={v=>change("direction",v)} options={[{value:"asc",label:"Ascending"},{value:"desc",label:"Descending"}]}/>}
-    {!group&&spec.sorts.length>5&&<Menu label="Report format" value={values.layout||"full"} onChange={v=>change("layout",v)} options={[{value:"full",label:"Detailed list"},{value:"compact",label:"Compact list (first five columns)"}]}/>}
+    {reportKey==="financial.vouchers"&&!group&&<Menu label="Print format" value={values.voucherPrint||"copies"} onChange={v=>change("voucherPrint",v)} options={[{value:"copies",label:"Individual vouchers in one print job"},{value:"register",label:"Voucher register"}]}/>}
+    {!group&&reportKey!=="financial.vouchers"&&spec.sorts.length>5&&<Menu label="Report format" value={values.layout||"full"} onChange={v=>change("layout",v)} options={[{value:"full",label:"Detailed list"},{value:"compact",label:"Compact list (first five columns)"}]}/>}
     <Menu label="Print header" value={values.header||"logo"} onChange={v=>change("header",v)} options={[{value:"logo",label:"With school logo"},{value:"plain",label:"Without logo"}]}/>
     <Menu label="Page orientation" value={values.orientation||"auto"} onChange={v=>change("orientation",v)} options={[{value:"auto",label:"Automatic"},{value:"portrait",label:"Portrait"},{value:"landscape",label:"Landscape"}]}/>
   </>;

@@ -663,7 +663,7 @@ export async function GET(request: Request) {
   for(const field of spec.controls){const choice=field.choices.find(c=>c.value===params.get(field.key));if(choice)values.push([field.label,choice.label]);}
   values.push(...statement.labels);
   const official=["Academics","Assessment","Attendance","Admissions","Timetable"].includes(report.category);
-  const html=registerReport(request,identity,report.title,data.columns.map(c=>[c.key,c.label]),printedRows,values,official,"",/^(financial|capital|assets)\./.test(key)?report.description:"");
+  const html=registerReport(request,identity,report.title,data.columns.map(c=>[c.key,c.label]),printedRows,values,official,"",/^(financial|capital|assets)\./.test(key)?report.description:"",key==="financial.vouchers"&&!params.get("group")&&params.get("voucherPrint")!=="register");
   return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"private, no-store","x-frame-options":"DENY"}});
   }catch(error){
     if(error instanceof SelectionError)return Response.json({error:error.message},{status:400});

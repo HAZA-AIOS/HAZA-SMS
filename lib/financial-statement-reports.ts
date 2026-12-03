@@ -233,7 +233,7 @@ export const financialReports:FinancialReport[]=[
     movementColumns,events+' '+transactions+period+' ORDER BY date,campus,id,head'),
   report('financial.cashbank','Cash & Bank Transaction Report','Dated movements on assigned cash and bank accounts. Transfers show both account legs.',
     movementColumns,events+' '+transactions+period+" AND kind IN ('Cash','Bank') ORDER BY date,campus,id,head"),
-  report('financial.vouchers','Print Collective Vouchers','A printable register of selected source vouchers, with one entry per payment, receipt, recovery or transfer.',
+  report('financial.vouchers','Print Collective Vouchers','Print selected payment, receipt, recovery and transfer vouchers together, as individual copies or a register.',
     [date,campus,voucher,col('source','Voucher type'),col('description','Description'),col('debit_account','Debit account'),col('credit_account','Credit account'),money('amount','Voucher amount')],
     events+` SELECT e.date,c.name campus,e.reference,e.source,e.description,d.name debit_account,k.name credit_account,e.amount
       FROM events e JOIN scope c ON c.id=e.campus_id LEFT JOIN heads d ON d.key=e.debit_head LEFT JOIN heads k ON k.key=e.credit_head
