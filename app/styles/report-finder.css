@@ -1,0 +1,11 @@
+.statement-finder {display:grid;gap:1rem;color:var(--dash-text)}
+.finder-filters {display:grid;grid-template-columns:minmax(8rem,1fr) minmax(12rem,2fr);gap:.9rem}
+.finder-filters label {display:grid;gap:.4rem;font-size:1rem;font-weight:600}
+.finder-filters :is(input,select) {width:100%;min-height:2.8rem;padding:.55rem .75rem;color:var(--dash-text);background:var(--dash-surface);border:1px solid var(--dash-border-strong);border-radius:.5rem;font:inherit;font-weight:400}
+.statement-finder ul {list-style:none;padding:0;margin:0;border:1px solid var(--dash-border);border-radius:.5rem}
+.statement-finder li {display:flex;justify-content:space-between;align-items:center;padding:.65rem .8rem;gap:.7rem}
+.statement-finder li+li {border-top:1px solid var(--dash-border)}.statement-finder small {display:block;color:var(--dash-muted)}
+.statement-finder a,.statement-finder button,.report-pages button {color:var(--dash-text);background:var(--dash-surface-raised);padding:.45rem .7rem;border:1px solid var(--dash-border-strong);border-radius:.45rem}
+.statement-finder nav,.report-pages {display:flex;align-items:center;justify-content:space-between;gap:.7rem}
+.report-pages {padding:.5rem .75rem}.report-pages button:disabled,.statement-finder button:disabled {opacity:.5}
+@media(max-width:640px){.finder-filters {grid-template-columns:1fr}}
