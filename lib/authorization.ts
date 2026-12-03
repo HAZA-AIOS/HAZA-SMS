@@ -1365,3 +1365,46 @@ export async function ensureFeeAccess(organizationId: string) {
     }
   await env.DB.batch(statements);
 }
+
+export async function ensureTemplatesAccess(organizationId: string) {
+  if (!env.DB) return;
+  const definitions = [
+    ["permission:templates.view", "templates.view", "templates", "view", 1],
+    ["permission:templates.issue", "templates.issue", "templates", "issue", 1],
+    ["permission:templates.manage", "templates.manage", "templates", "manage", 1],
+  ] as const;
+  const statements = definitions.map((definition) =>
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO permissions (id,code,module,action,sensitive) VALUES (?1,?2,?3,?4,?5)",
+    ).bind(...definition),
+  );
+  const superRole = await env.DB.prepare(
+    "SELECT id FROM roles WHERE organization_id=?1 AND key='super_administrator' LIMIT 1",
+  )
+    .bind(organizationId)
+    .first<{ id: string }>();
+  const all = definitions.map((definition) => definition[1]);
+  const grants: Record<string, string[]> = {
+    principal: all,
+    school_administrator: all,
+    accountant: ["templates.view"],
+    examination_officer: ["templates.view","templates.issue"],
+    receptionist: ["templates.view"],
+    read_only_auditor: ["templates.view"],
+  };
+  if (superRole?.id) grants.super_administrator = all;
+  for (const [roleKey, codes] of Object.entries(grants)) {
+    const roleId =
+      roleKey === "super_administrator"
+        ? superRole?.id
+        : `role:${organizationId}:${roleKey}`;
+    if (!roleId) continue;
+    for (const code of codes)
+      statements.push(
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO role_permissions (role_id,permission_id) SELECT ?1,id FROM permissions WHERE code=?2",
+        ).bind(roleId, code),
+      );
+  }
+  await env.DB.batch(statements);
+}

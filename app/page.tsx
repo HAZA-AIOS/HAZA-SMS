@@ -37,6 +37,7 @@ import {
   ensureOperationsAccess,
   ensureAnalyticsAccess,
   ensureReportsAccess,
+  ensureTemplatesAccess,
   ensureFeeAccess,
 } from "../lib/authorization";
 import { organizationAllowsDashboard } from "../lib/subscriptions";
@@ -840,6 +841,7 @@ export default async function Home({
     ensureOperationsAccess(access.organizationId),
     ensureAnalyticsAccess(access.organizationId),
     ensureReportsAccess(access.organizationId),
+    ensureTemplatesAccess(access.organizationId),
     ensureFeeAccess(access.organizationId),
   ]);
   const refreshedAccess = (await authorize())!;
@@ -993,6 +995,7 @@ export default async function Home({
       canViewPortal={refreshedAccess.permissions.has("portal.view")}
       canViewOperations={refreshedAccess.permissions.has("operations.view")}
       canViewAnalytics={refreshedAccess.permissions.has("analytics.view")}
+      canViewTemplates={refreshedAccess.permissions.has("templates.view")}
       canViewReports={refreshedAccess.permissions.has("reports.view")}
       canViewMonitoring={canViewMonitoring}
       canViewFees={refreshedAccess.permissions.has("fees.view")}

@@ -1,0 +1,411 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import ts from "typescript";
+import { setup } from "./support/assessment-fixture.mjs";
+import {
+  starterTemplates,
+  validateDesign,
+} from "../lib/document-template-design.ts";
+const root = new URL("../", import.meta.url).pathname,
+  site = "https://school.test";
+function fixture() {
+  const f = setup();
+  f.admin();
+  f.setAuth({
+    activeCampusId: "campus",
+    userId: "teacher",
+    campuses: [
+      { id: "campus", name: "Main" },
+      { id: "campus2", name: "Second" },
+    ],
+    allowedCampusIds: new Set(["campus", "campus2"]),
+    permissions: new Set([
+      "templates.view",
+      "templates.manage",
+      "templates.issue",
+      "students.view",
+      "staff.view",
+      "examinations.view",
+      "result_cards.print",
+    ]),
+  });
+  const files = new Map();
+  f.env.BUCKET = {
+    put: async (k, data, options) => {
+      files.set(k, {
+        bytes: new Uint8Array(await new Response(data).arrayBuffer()),
+        httpMetadata: options?.httpMetadata,
+      });
+    },
+    get: async (k) => {
+      const b = files.get(k);
+      return b
+        ? {
+            size: b.bytes.length,
+            body: new Response(b.bytes).body,
+            arrayBuffer: async () => b.bytes.slice().buffer,
+            httpMetadata: b.httpMetadata,
+          }
+        : null;
+    },
+    delete: async (keys) => {
+      for (const k of Array.isArray(keys) ? keys : [keys]) files.delete(k);
+    },
+  };
+  const modules = new Map();
+  function load(path) {
+    if (path.endsWith("/lib/authorization.ts"))
+      return {
+        authorize: async () => f.getAuth(),
+        ensureTemplatesAccess: async () => {},
+      };
+    if (path.endsWith("/lib/security.ts"))
+      return {
+        requireSameOrigin: (r) =>
+          r.headers.get("origin") === site
+            ? null
+            : new Response("Forbidden", { status: 403 }),
+      };
+    if (modules.has(path)) return modules.get(path);
+    const out = {};
+    modules.set(path, out);
+    const source = ts.transpile(readFileSync(path, "utf8"), {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    });
+    new Function("require", "exports", source)(
+      (name) =>
+        name === "cloudflare:workers"
+          ? { env: f.env }
+          : load(resolve(dirname(path), name + ".ts")),
+      out,
+    );
+    return out;
+  }
+  const api = (name) =>
+    load(resolve(root, "app/api/templates", name, "route.ts"));
+  const get = (name, params = {}) =>
+    api(name).GET(
+      new Request(
+        site + "/api/templates/" + name + "?" + new URLSearchParams(params),
+      ),
+    );
+  const post = (name, body, method = "POST") =>
+    api(name)[method](
+      new Request(site + "/api/templates/" + name, {
+        method,
+        headers: { origin: site, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+  const save = (design, extra = {}) => {
+    const form = new FormData();
+    form.set("design", JSON.stringify(design));
+    form.set("campusId", "campus");
+    for (const [k, v] of Object.entries(extra)) form.set(k, v);
+    return api("").POST(
+      new Request(site + "/api/templates", {
+        method: "POST",
+        headers: { origin: site },
+        body: form,
+      }),
+    );
+  };
+  return { ...f, files, api, get, post, save };
+}
+const design = () => ({
+  ...structuredClone(starterTemplates[0].config),
+  title: "School document",
+  body: "{{name}} <script>bad</script> {{remarks}}",
+  fields: [],
+});
+async function data(response) {
+  assert.equal(response.status, 200, await response.clone().text());
+  return response.json();
+}
+test("template catalog covers every proposed category and rejects invalid layout and marker definitions", () => {
+  assert.equal(
+    new Set(starterTemplates.map((t) => t.id)).size,
+    starterTemplates.length,
+  );
+  for (const t of starterTemplates)
+    assert.doesNotThrow(() => validateDesign(t.config));
+  assert.ok(starterTemplates.length >= 40);
+  assert.throws(() => validateDesign({ ...design(), body: "{{unknown}}" }));
+  assert.throws(() =>
+    validateDesign({
+      ...design(),
+      fields: [
+        {
+          id: "x",
+          key: "name",
+          label: "Name",
+          text: "",
+          x: 95,
+          y: 10,
+          width: 20,
+          fontSize: 12,
+          align: "left",
+          bold: false,
+        },
+      ],
+    }),
+  );
+});
+test("school and campus templates are versioned, archived, duplicated and isolated", async (t) => {
+  const f = fixture();
+  t.after(() => f.sql.close());
+  const a = await data(await f.save(design()));
+  assert.equal(a.revision, 1);
+  const d2 = { ...design(), title: "Updated" };
+  assert.equal((await f.save(d2, { id: a.id, revision: "0" })).status, 409);
+  await data(await f.save(d2, { id: a.id, revision: "1" }));
+  assert.equal(
+    f.sql.prepare("SELECT count(*) n FROM document_template_versions").get().n,
+    2,
+  );
+  await data(
+    await f.post("", { id: a.id, action: "archive", revision: 2 }, "PATCH"),
+  );
+  const list = await data(await f.get("", { q: "Updated" }));
+  assert.equal(list.templates.length, 0);
+  assert.equal(
+    (await data(await f.get("", { archived: "1", q: "Updated" }))).templates
+      .length,
+    1,
+  );
+  await data(
+    await f.post("", { id: a.id, action: "restore", revision: 2 }, "PATCH"),
+  );
+  f.setAuth({ activeCampusId: "campus2" });
+  assert.equal((await f.get("", { id: a.id })).status, 404);
+  assert.equal((await f.get("", { campusId: "campus" })).status, 403);
+  f.setAuth({
+    activeCampusId: "campus",
+    permissions: new Set(["templates.view"]),
+  });
+  assert.equal((await f.save(design())).status, 403);
+  f.setAuth({ personalStudent: true });
+  assert.equal((await f.get("")).status, 403);
+});
+test("issuance is idempotent, campus-bound, escaped and preserved after template edits", async (t) => {
+  const f = fixture();
+  t.after(() => f.sql.close());
+  const saved = await data(await f.save(design()));
+  const body = {
+    templateId: saved.id,
+    revision: 1,
+    campusId: "campus",
+    recipientIds: ["student", "peer"],
+    issueDate: "2026-12-03",
+    custom: { remarks: "<img src=x>" },
+    requestKey: crypto.randomUUID(),
+  };
+  const preview = await f.post("generate", {
+    ...body,
+    preview: true,
+    recipientIds: ["student"],
+  });
+  assert.equal(preview.status, 200, await preview.clone().text());
+  const html = await preview.text();
+  assert.ok(html.includes("Fictional"));
+  assert.ok(html.includes("&lt;script&gt;"));
+  assert.ok(!html.includes("<img src=x>"));
+  const first = await data(await f.post("generate", body));
+  assert.equal(first.ids.length, 2);
+  const retry = await data(await f.post("generate", body));
+  assert.deepEqual(new Set(retry.ids), new Set(first.ids));
+  assert.equal(
+    f.sql.prepare("SELECT count(*) n FROM issued_documents").get().n,
+    2,
+  );
+  assert.equal(
+    (await f.post("generate", { ...body, custom: { remarks: "Changed" } }))
+      .status,
+    409,
+  );
+  await data(
+    await f.save(
+      { ...design(), body: "Changed wording" },
+      { id: saved.id, revision: "1" },
+    ),
+  );
+  const print = await f.get("issued", { id: first.ids[0] });
+  assert.equal(print.status, 200);
+  assert.ok(!(await print.text()).includes("Changed wording"));
+  const batch = await f.get(
+    "issued",
+    new URLSearchParams(first.ids.map((id) => ["ids", id])),
+  );
+  assert.equal(batch.status, 200);
+  f.setAuth({ activeCampusId: "campus2" });
+  assert.equal((await f.get("issued", { id: first.ids[0] })).status, 403);
+  f.setAuth({ activeCampusId: "campus" });
+  await data(
+    await f.post(
+      "issued",
+      { id: first.ids[0], reason: "Replaced wording" },
+      "PATCH",
+    ),
+  );
+  assert.equal((await f.get("issued", { id: first.ids[0] })).status, 409);
+  const blank = await f.post("generate", {
+    ...body,
+    revision: 2,
+    preview: true,
+    blank: true,
+    recipientIds: [],
+    requestKey: crypto.randomUUID(),
+  });
+  assert.equal(blank.status, 200);
+  assert.ok(!(await blank.text()).includes("Fictional"));
+  assert.equal(
+    (
+      await f.post("generate", {
+        ...body,
+        revision: 2,
+        recipientIds: ["outsider"],
+        requestKey: crypto.randomUUID(),
+      })
+    ).status,
+    403,
+  );
+});
+test("backgrounds and original sources survive duplication and never accept outside storage references", async (t) => {
+  const f = fixture();
+  t.after(() => f.sql.close());
+  const file = new File(
+    [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])],
+    "art.png",
+    { type: "image/png" },
+  );
+  const saved = await data(
+    await f.save(design(), { source: file, background: file }),
+  );
+  const copy = await data(
+    await f.save({ ...design(), title: "Copy" }, { copyFrom: saved.id }),
+  );
+  const background = await f.get("files", {
+    templateId: copy.id,
+    slot: "background",
+  });
+  assert.equal(background.status, 200);
+  assert.equal((await background.arrayBuffer()).byteLength, 11);
+  const forged = await data(
+    await f.save({ ...design(), background: "other-school/private.png" }),
+  );
+  assert.equal(
+    (await f.get("files", { templateId: forged.id, slot: "background" }))
+      .status,
+    404,
+  );
+  const bad = new File(["<svg></svg>"], "art.svg", { type: "image/svg+xml" });
+  assert.equal((await f.save(design(), { background: bad })).status, 400);
+});
+test("official images are copied into the issued snapshot and remain after source replacement", async (t) => {
+  const f = fixture();
+  t.after(() => f.sql.close());
+  f.sql
+    .exec(`INSERT INTO storage_assets(id,organization_id,campus_id,asset_type,r2_key,original_name,content_type,size_bytes,uploaded_by)
+ VALUES('sig','org',NULL,'principal_signature','school/sig','sig.png','image/png',11,'teacher');
+ INSERT INTO campus_settings(campus_id,use_school_principal_signature) VALUES('campus',1);`);
+  await f.env.BUCKET.put(
+    "school/sig",
+    new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]),
+    { httpMetadata: { contentType: "image/png" } },
+  );
+  const saved = await data(
+    await f.save({ ...design(), signatures: ["principal_signature"] }),
+  );
+  const issued = await data(
+    await f.post("generate", {
+      templateId: saved.id,
+      revision: 1,
+      campusId: "campus",
+      recipientIds: ["student"],
+      issueDate: "2026-12-03",
+      custom: {},
+      requestKey: crypto.randomUUID(),
+    }),
+  );
+  f.files.delete("school/sig");
+  const image = await f.get("files", {
+    issueId: issued.ids[0],
+    slot: "principal_signature",
+  });
+  assert.equal(image.status, 200);
+  assert.equal((await image.arrayBuffer()).byteLength, 11);
+  f.setAuth({ activeCampusId: "campus2" });
+  assert.equal(
+    (
+      await f.get("files", {
+        issueId: issued.ids[0],
+        slot: "principal_signature",
+      })
+    ).status,
+    403,
+  );
+});
+test("result templates use only published marks in the selected examination cohort and keep missing marks blank", async (t) => {
+  const f = fixture();
+  t.after(() => f.sql.close());
+  f.sql
+    .exec(`INSERT INTO assessments(id,organization_id,campus_id,academic_year_id,class_id,subject_id,title,assessment_date,maximum_marks,status,created_by,examination_type_id)
+ VALUES('published','org','campus','year','class','math','Term exam','2026-12-01',100,'published','teacher','type'),
+ ('draft','org','campus','year','class','math','Draft exam','2026-12-02',100,'draft','teacher','type');
+ INSERT INTO assessment_marks(id,organization_id,assessment_id,student_id,obtained_marks,grade_label,entered_by,campus_id,enrollment_id)
+ VALUES('m','org','published','student',85,'A','teacher','campus','en'),('secret','org','draft','student',99,'Secret','teacher','campus','en');`);
+  const body = {
+    templateId: "starter:result-0",
+    revision: 1,
+    campusId: "campus",
+    recipientIds: ["student"],
+    issueDate: "2026-12-03",
+    custom: {},
+    requestKey: crypto.randomUUID(),
+    preview: true,
+    assessmentId: "published",
+  };
+  const res = await f.post("generate", body);
+  assert.equal(res.status, 200, await res.clone().text());
+  const html = await res.text();
+  assert.ok(html.includes("85"));
+  assert.ok(!html.includes("Secret"));
+  assert.equal(
+    (await f.post("generate", { ...body, assessmentId: "draft" })).status,
+    400,
+  );
+  f.setAuth({
+    permissions: new Set([
+      "templates.view",
+      "templates.issue",
+      "students.view",
+    ]),
+  });
+  assert.equal((await f.post("generate", body)).status, 403);
+});
+
+test("concurrent conflicting issuance requests cannot append partial or extra documents", async (t) => {
+  const f = fixture();
+  t.after(() => f.sql.close());
+  const saved = await data(await f.save(design()));
+  const body = {
+    templateId: saved.id,
+    revision: 1,
+    campusId: "campus",
+    issueDate: "2026-12-03",
+    custom: {},
+    requestKey: crypto.randomUUID(),
+  };
+  const results = await Promise.all([
+    f.post("generate", { ...body, recipientIds: ["student"] }),
+    f.post("generate", { ...body, recipientIds: ["peer"] }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(
+    f.sql.prepare("SELECT count(*) n FROM issued_documents").get().n,
+    1,
+  );
+});

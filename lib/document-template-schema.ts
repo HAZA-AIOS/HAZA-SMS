@@ -1,0 +1,11 @@
+import type { D1Database } from "@cloudflare/workers-types";
+const statements = [
+  "CREATE TABLE IF NOT EXISTS document_templates (\n id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n campus_id TEXT REFERENCES campuses(id) ON DELETE RESTRICT, title TEXT NOT NULL, category TEXT NOT NULL,\n audience TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, config_json TEXT NOT NULL,\n archived_at INTEGER, updated_by TEXT NOT NULL REFERENCES users(id), updated_at INTEGER NOT NULL DEFAULT (unixepoch()*1000)\n)",
+  "CREATE INDEX IF NOT EXISTS document_templates_scope_idx ON document_templates(organization_id,campus_id,archived_at,title)",
+  "CREATE TABLE IF NOT EXISTS document_template_versions (\n template_id TEXT NOT NULL REFERENCES document_templates(id) ON DELETE CASCADE, revision INTEGER NOT NULL,\n organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE, config_json TEXT NOT NULL,\n created_by TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),\n PRIMARY KEY(template_id,revision)\n)",
+  "CREATE TABLE IF NOT EXISTS issued_documents (\n id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,\n campus_id TEXT NOT NULL REFERENCES campuses(id) ON DELETE RESTRICT, serial TEXT NOT NULL,\n template_id TEXT NOT NULL, template_revision INTEGER NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL,\n recipient_type TEXT NOT NULL, recipient_id TEXT, recipient_name TEXT NOT NULL, issue_date TEXT NOT NULL,\n request_key TEXT NOT NULL, request_hash TEXT NOT NULL, recipient_key TEXT NOT NULL,\n html TEXT NOT NULL, snapshot_json TEXT NOT NULL, issued_by TEXT NOT NULL REFERENCES users(id),\n cancelled_at INTEGER, cancelled_by TEXT REFERENCES users(id), cancellation_reason TEXT, created_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),\n UNIQUE(organization_id,serial), UNIQUE(organization_id,request_key,recipient_key)\n)",
+  "CREATE INDEX IF NOT EXISTS issued_documents_scope_idx ON issued_documents(organization_id,campus_id,created_at)",
+];
+export async function ensureDocumentTemplates(db: D1Database) {
+  await db.batch(statements.map((q) => db.prepare(q)));
+}
