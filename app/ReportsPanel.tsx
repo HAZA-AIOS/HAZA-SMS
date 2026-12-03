@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type Report = {
   key: string;
@@ -79,26 +79,49 @@ export default function ReportsPanel() {
     );
   }, [catalog, category, search]);
 
-  function openReport(report: Report) {
-    setSelected(report);
+  const pendingReport = useRef<AbortController | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => () => pendingReport.current?.abort(), []);
+  useEffect(() => {
+    if (selected && dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [selected]);
+
+  function clearPreview() {
+    pendingReport.current?.abort();
+    pendingReport.current = null;
+    setBusy(false);
     setResult(null);
     setMessage("");
   }
 
+  function openReport(report: Report | null) {
+    clearPreview();
+    if (!report) dialog.current?.close();
+    setSelected(report);
+  }
+
   async function runReport() {
     if (!selected) return;
+    clearPreview();
+    const controller = new AbortController();
+    pendingReport.current = controller;
     setBusy(true);
-    setMessage("");
-    const response = await fetch(`/api/reports?${queryString(selected, campusId, from, to)}`, {
-      cache: "no-store",
-    });
-    const body = (await response.json()) as Result;
-    setBusy(false);
-    if (!response.ok) {
-      setMessage(body.error || "The report could not be generated.");
-      return;
+    try {
+      const response = await fetch(`/api/reports?${queryString(selected, campusId, from, to)}`, {
+        cache: "no-store", signal: controller.signal,
+      });
+      const body = (await response.json()) as Result;
+      if (controller.signal.aborted) return;
+      if (!response.ok) throw new Error(body.error || "The report could not be generated.");
+      setResult(body);
+    } catch (error) {
+      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "The report could not be loaded. Try again.");
+    } finally {
+      if (pendingReport.current === controller) {
+        pendingReport.current = null;
+        setBusy(false);
+      }
     }
-    setResult(body);
   }
 
   function exportUrl(format: "csv" | "print") {
@@ -158,22 +181,22 @@ export default function ReportsPanel() {
       </div>
 
       {selected ? (
-        <div className="fixed inset-0 z-[90] grid place-items-center bg-[#050617]/85 p-3 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="report-title" onMouseDown={(event) => event.target === event.currentTarget && setSelected(null)}>
-          <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-violet-400/30 bg-[#0f1125] shadow-2xl shadow-black/60">
+        <dialog ref={dialog} onCancel={(event) => { event.preventDefault(); openReport(null); }} className="fixed inset-0 z-[90] m-0 grid h-full w-full max-h-none max-w-none place-items-center border-0 bg-[#050617]/85 p-3 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="report-title" onMouseDown={(event) => event.target === event.currentTarget && openReport(null)}>
+          <div className="flex max-h-[92vh] w-full md:w-[70vw] max-w-6xl flex-col overflow-hidden rounded-2xl border border-violet-400/30 bg-[#0f1125] shadow-2xl shadow-black/60">
             <header className="flex items-start justify-between gap-4 bg-[#27204f] px-5 py-4">
               <div className="flex gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white/10 text-2xl">{selected.icon}</span><div><p className="text-xs font-bold uppercase tracking-wider text-violet-200">{selected.category}</p><h2 id="report-title" className="text-xl font-bold text-white">{selected.title}</h2><p className="mt-1 text-sm text-violet-100/70">{selected.description}</p></div></div>
-              <button type="button" onClick={() => setSelected(null)} className="grid size-9 shrink-0 place-items-center rounded-lg bg-rose-600 text-lg font-bold text-white hover:bg-rose-500" aria-label="Close report">×</button>
+              <button type="button" onClick={() => openReport(null)} className="grid size-9 shrink-0 place-items-center rounded-lg bg-rose-600 text-lg font-bold text-white hover:bg-rose-500" aria-label="Close report">×</button>
             </header>
 
             <div className="overflow-y-auto p-4 sm:p-5">
               <div className="grid gap-3 rounded-xl border border-slate-700 bg-[#0a0c1d] p-4 md:grid-cols-[1.2fr_1fr_1fr_auto] md:items-end">
-                <label className="text-xs font-semibold text-slate-300">Campus<select value={campusId} onChange={(event) => setCampusId(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2.5 text-sm text-white"><option value="">All permitted campuses</option>{catalog?.campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
-                <label className="text-xs font-semibold text-slate-300">From<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2 text-sm text-white" /></label>
-                <label className="text-xs font-semibold text-slate-300">To<input type="date" value={to} onChange={(event) => setTo(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2 text-sm text-white" /></label>
+                <label className="text-xs font-semibold text-slate-300">Campus<select value={campusId} onChange={(event) => { clearPreview(); setCampusId(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2.5 text-sm text-white"><option value="">All permitted campuses</option>{catalog?.campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
+                <label className="text-xs font-semibold text-slate-300">From<input type="date" value={from} onChange={(event) => { clearPreview(); setFrom(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2 text-sm text-white" /></label>
+                <label className="text-xs font-semibold text-slate-300">To<input type="date" value={to} onChange={(event) => { clearPreview(); setTo(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2 text-sm text-white" /></label>
                 <button type="button" disabled={busy} onClick={runReport} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? "Running…" : "Run report"}</button>
               </div>
 
-              {message ? <p className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">{message}</p> : null}
+              {message ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">{message}</p> : null}
               {!result && !busy ? <div className="mt-4 rounded-xl border border-dashed border-slate-700 p-10 text-center"><p className="text-3xl">📑</p><h3 className="mt-2 font-bold text-white">Choose filters and run the report</h3><p className="mt-1 text-sm text-slate-400">Only records allowed by your role and campus scope will be included.</p></div> : null}
               {result ? (
                 <div className="mt-4 overflow-hidden rounded-xl border border-slate-700">
@@ -189,7 +212,7 @@ export default function ReportsPanel() {
               ) : null}
             </div>
           </div>
-        </div>
+        </dialog>
       ) : null}
     </section>
   );
