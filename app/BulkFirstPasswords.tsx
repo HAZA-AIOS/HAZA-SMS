@@ -95,7 +95,7 @@ export default function BulkFirstPasswords({campuses,schoolCode,onIssued}:{campu
     {error&&!busy&&total===null&&campus&&<button type="button" onClick={()=>refresh(n=>n+1)}>Refresh selection</button>}
     {total!==null&&<div className="access-form">
       <p role="status">{processed===total?"Complete":busy?"Generating passwords":"Generation paused"} · {processed} of {total} processed · {rows.length} issued{skipped>0?` · ${skipped} skipped because the account or enrollment changed`:""}</p>
-      {run.current&&!busy&&<button type="button" onClick={generate}>Resume generation</button>}
+      {processed<total&&!busy&&<button type="button" onClick={generate}>Resume generation</button>}
       {rows.length>0&&<><p>Download this private list before leaving the page. Give each person only their own password.</p><button type="button" onClick={download}>Download {rows.length} passwords (CSV)</button></>}
       {!busy&&<button type="button" onClick={clear}>Clear list and start a new selection</button>}
     </div>}
