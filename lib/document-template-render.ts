@@ -25,7 +25,9 @@ export function renderTemplate(
   const results = values.results_html || "";
   const field = (f: TemplateDesign["fields"][number]) => {
     const html =
-      f.key === "text"
+      f.key === "wording"
+        ? replace(d.body)
+        : f.key === "text"
         ? replace(f.text)
         : f.key === "results"
           ? results
@@ -36,7 +38,7 @@ export function renderTemplate(
             ? image(f.key)
             : esc(values[f.key] || "");
     return (
-      '<div class="placed" style="left:' +
+      '<div class="placed' + (f.height ? ' bounded' : '') + '" style="' + (f.height ? 'height:' + f.height + '%;' : '') + (f.color ? 'color:' + f.color + ';' : '') + 'left:' +
       f.x +
       "%;top:" +
       f.y +
@@ -94,9 +96,10 @@ export function renderTemplate(
       " · " +
       esc(values.issue_date) +
       "</p></div>";
-  const bg = images.background
+  const background = images.background || d.bundledBackground;
+  const bg = background
     ? '<img class="artwork" alt="Template design" src="' +
-      esc(images.background) +
+      esc(background) +
       '">'
     : "";
   return (
@@ -111,11 +114,11 @@ export function renderTemplate(
     d.orientation +
     ';margin:0}*{box-sizing:border-box}body{margin:0;background:#e8ebed;font-family:"' +
     esc(d.fontFamily || "Arial") +
-    '","Noto Nastaliq Urdu",sans-serif;color:#17252b}.page{position:relative;width:' +
+    '",' + (["Georgia", "Times New Roman"].includes(d.fontFamily || "") ? '"Times New Roman",serif' : '"Noto Nastaliq Urdu",sans-serif') + ';color:#17252b}.page{position:relative;width:' +
     (d.orientation === "landscape"
       ? "297mm;min-height:210mm"
       : "210mm;min-height:297mm") +
-    ";margin:16px auto;background:white;overflow:hidden}.artwork{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}.placed{position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}.placed img{max-width:100%;max-height:30mm;object-fit:contain}.flow{position:relative;padding:" +
+    ";margin:16px auto;background:white;overflow:hidden}.artwork{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}.placed{position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}.bounded{overflow:hidden}.bounded img{height:100%}.placed img{max-width:100%;max-height:30mm;object-fit:contain}.flow{position:relative;padding:" +
     (d.margin ?? 16) +
     "mm;min-height:inherit}header{display:flex;align-items:center;gap:5mm;border-bottom:2px solid #246653;padding-bottom:5mm}header img{width:24mm;max-height:30mm;object-fit:contain}h1{font-size:21pt;margin:0}h2{text-align:center;font-size:24pt;margin:12mm 0 9mm}h3{margin:2mm 0;font-size:13pt}p{margin:2mm 0}header p{font-size:10pt}.wording{font-size:" +
     (d.bodyFontSize ?? 13) +
@@ -124,6 +127,6 @@ export function renderTemplate(
     '<main class="page">' +
     bg +
     body +
-    '</main><nav class="actions"><button onclick="window.print()">Print / Save PDF</button></nav></body></html>'
+    '</main><script>function fit(){document.querySelectorAll(".bounded").forEach(e=>{let n=parseFloat(getComputedStyle(e).fontSize);while((e.scrollHeight>e.clientHeight+1||e.scrollWidth>e.clientWidth+1)&&n>8){n-=.5;e.style.fontSize=n+"px"}})}window.addEventListener("load",fit);window.addEventListener("beforeprint",fit);fit();</script><nav class="actions"><button onclick="window.print()">Print / Save PDF</button></nav></body></html>'
   );
 }

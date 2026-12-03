@@ -158,7 +158,7 @@ export async function POST(request: Request) {
     design.source = assets?.source;
     design.sourceName = assets?.sourceName;
     design.sourceType = assets?.sourceType;
-    if (form.get("removeBackground") === "1") delete design.background;
+    if (form.get("removeBackground") === "1") { delete design.background; delete design.bundledBackground; }
     const uploaded: string[] = [];
     try {
       for (const field of ["source", "background"] as const) {
@@ -199,6 +199,7 @@ export async function POST(request: Request) {
         });
         uploaded.push(key);
         design[field] = key;
+        if (field === "background") delete design.bundledBackground;
         if (field === "source") {
           design.sourceName = file.name.slice(0, 180);
           design.sourceType = file.type || "application/octet-stream";

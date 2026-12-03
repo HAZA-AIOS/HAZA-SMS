@@ -19,6 +19,8 @@ export type DesignField = {
   fontSize: number;
   align: "left" | "center" | "right";
   bold: boolean;
+  color?: string;
+  height?: number;
 };
 export type TemplateDesign = {
   title: string;
@@ -31,6 +33,8 @@ export type TemplateDesign = {
   header: "school" | "artwork" | "plain";
   signatures: string[];
   background?: string;
+  bundledBackground?: string;
+  editableFields?: string[];
   source?: string;
   sourceName?: string;
   sourceType?: string;
@@ -42,6 +46,9 @@ export type TemplateDesign = {
 };
 export const documentFields = [
   ["school", "School name"],
+  ["wording", "Certificate wording"],
+  ["conduct", "Conduct remark"],
+  ["dues", "Fee / dues arrears"],
   ["campus", "Campus"],
   ["address", "Campus address"],
   ["email", "Campus email"],
@@ -217,14 +224,41 @@ function wording(title: string, kind: string) {
     return "Student {{name}}\nAdmission no. {{number}}\nClass {{class}} · {{section}}\nAcademic year {{year}}\n{{remarks}}";
   return "{{remarks}}";
 }
+const leavingField = (id: string, key: string, text: string, x: number, y: number, width: number, fontSize: number, bold = false, color = "#17251d", height?: number): DesignField =>
+  ({ id, key, label: id.replaceAll("_", " "), text, x, y, width, fontSize, align: "center", bold, color, ...(height ? {height} : {}) });
+export const schoolLeavingDesign: TemplateDesign = {
+  title: "Student school leaving certificate",
+  category: "Student certificates", audience: "student", orientation: "portrait", language: "en",
+  header: "artwork", prefix: "SLC", fontFamily: "Georgia", bodyFontSize: 15, margin: 0,
+  bundledBackground: "/template-artwork/school-leaving-green-gold-v1.png",
+  body: "This is to certify that {{name}}, son/daughter of {{guardian}}, bearing Admission No. {{number}}, date of birth {{dob}}, was a bona fide student of {{school}} and last attended class {{class}}.\n\nHis/Her conduct during the study period was {{conduct}} and his/her fee/dues arrears are {{dues}}.",
+  customFields: [], editableFields: ["name", "guardian", "number", "dob", "class", "conduct", "dues"],
+  signatures: ["administrator_signature", "principal_signature", "official_stamp"],
+  fields: [
+    leavingField("school_logo", "logo", "", 43, 3.4, 14, 12, false, undefined, 11.5),
+    leavingField("school_name", "school", "", 9, 15.7, 82, 29, true, "#06492b", 4.5),
+    leavingField("school_motto", "text", "Education for Life", 15, 20, 70, 20, false, "#06492b", 3),
+    leavingField("campus_address", "text", "{{campus}} · {{address}}", 8, 27.2, 84, 10, false, undefined, 2),
+    leavingField("campus_contacts", "text", "{{phone}}   {{website}}   {{email}}", 8, 30, 84, 10, false, undefined, 2.5),
+    leavingField("certificate_heading", "text", "SCHOOL LEAVING CERTIFICATE", 13, 37.7, 74, 23, true, "#ffffff", 4),
+    leavingField("certificate_number", "text", "Certificate No: {{serial}}", 7.5, 47.1, 48, 11, true, undefined, 2.8),
+    leavingField("issue_date", "text", "Issue Date: {{issue_date}}", 61, 47.1, 31, 12, true, undefined, 2.8),
+    leavingField("certificate_wording", "wording", "", 10, 51.5, 80, 15, false, undefined, 25),
+    leavingField("prepared_signature", "administrator_signature", "", 11, 81, 20, 12, false, undefined, 4.8),
+    leavingField("principal_signature", "principal_signature", "", 70, 81, 20, 12, false, undefined, 4.8),
+    leavingField("school_stamp", "official_stamp", "", 44, 83.2, 12, 12, false, undefined, 7),
+    leavingField("prepared_label", "text", "Prepared By", 10, 87, 22, 14),
+    leavingField("principal_label", "text", "Principal", 69, 87, 23, 14),
+  ],
+};
 export const starterTemplates = catalog.flatMap(
   ([category, kind, audience, titles]) =>
     titles.map((title, i) => ({
       id: "starter:" + kind + "-" + i,
-      revision: 1,
+      revision: kind === "student" && i === 0 ? 2 : 1,
       campus_id: null,
       archived_at: null,
-      config: {
+      config: kind === "student" && i === 0 ? schoolLeavingDesign : {
         title,
         category,
         audience: title === "Admission form" ? "student" : audience,
@@ -280,6 +314,11 @@ export function validateDesign(raw: unknown): TemplateDesign {
     throw Error("Use custom_field_name for custom fields (up to 30).");
   if (new Set(d.customFields).size !== d.customFields.length)
     throw Error("Custom field names must be unique.");
+  const editableKeys = new Set(["name", "guardian", "number", "dob", "class", "conduct", "dues"]);
+  if (d.editableFields && (!Array.isArray(d.editableFields) || d.editableFields.some(k => !editableKeys.has(k)) || new Set(d.editableFields).size !== d.editableFields.length))
+    throw Error("Choose valid document-only editable fields.");
+  if (d.bundledBackground && d.bundledBackground !== "/template-artwork/school-leaving-green-gold-v1.png")
+    throw Error("Choose a supplied template background.");
   const keys = new Set([
     ...documentFields.map((f) => f[0]),
     ...signatureFields,
@@ -296,6 +335,8 @@ export function validateDesign(raw: unknown): TemplateDesign {
   for (const f of fields) {
     if (
       !f ||
+      (f.color !== undefined && !/^#[0-9a-f]{6}$/i.test(f.color)) ||
+      (f.height !== undefined && (!Number.isFinite(f.height) || f.height < 1 || f.y + f.height > 100)) ||
       !keys.has(f.key) ||
       !str(f.id, 80) ||
       typeof f.text !== "string" ||
@@ -331,6 +372,8 @@ export function validateDesign(raw: unknown): TemplateDesign {
   if (markers.some((k) => !keys.has(k)))
     throw Error("The wording contains an unknown field marker.");
   return {
+    bundledBackground: d.bundledBackground,
+    editableFields: d.editableFields,
     margin,
     bodyFontSize,
     fontFamily,

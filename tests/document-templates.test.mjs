@@ -118,6 +118,8 @@ function fixture() {
 const design = () => ({
   ...structuredClone(starterTemplates[0].config),
   title: "School document",
+  editableFields: [],
+  bundledBackground: undefined,
   body: "{{name}} <script>bad</script> {{remarks}}",
   fields: [],
 });
@@ -408,4 +410,49 @@ test("concurrent conflicting issuance requests cannot append partial or extra do
     f.sql.prepare("SELECT count(*) n FROM issued_documents").get().n,
     1,
   );
+});
+
+test("default school leaving artwork and editable wording remain reusable after saving a campus copy", async (t) => {
+  const f = fixture(); t.after(() => f.sql.close());
+  const starter = starterTemplates.find(t => t.id === 'starter:student-0');
+  const saved = await data(await f.save(starter.config));
+  const params = {templateId:saved.id,revision:1,campusId:'campus',recipientIds:['student'],issueDate:'2026-12-03',custom:{conduct:'Good',dues:'Nil',name:'Certificate-only name'},requestKey:crypto.randomUUID(),preview:true};
+  const response = await f.post('generate',params);
+  assert.equal(response.status,200,await response.clone().text());
+  const html=await response.text();
+  assert.ok(html.includes('/template-artwork/school-leaving-green-gold-v1.png'));
+  assert.ok(html.includes('Certificate-only name'));
+  assert.ok(html.includes('Good'));
+  assert.ok(html.includes('Nil'));
+  assert.ok(!html.includes('THE MENTOR SCHOOL'));
+  assert.ok(!html.includes('{{'));
+  assert.ok(!html.includes('Reason '));
+  assert.ok(html.includes('color:#ffffff'));
+  assert.ok(!f.sql.prepare('SELECT first_name FROM students WHERE id=?').get('student').first_name.includes('Certificate-only'));
+  assert.equal((await f.post('generate',{...params,recipientIds:['student','peer']})).status,400);
+  assert.equal((await f.post('generate',{...params,preview:false,custom:{}})).status,400);
+});
+
+test("leaving certificate rejects forged bundled assets and unsafe field styles", () => {
+  const d=structuredClone(starterTemplates[0].config);
+  assert.throws(()=>validateDesign({...d,bundledBackground:'https://outside.test/private'}));
+  assert.throws(()=>validateDesign({...d,editableFields:['school']}));
+  d.fields[0].color='red;position:fixed';
+  assert.throws(()=>validateDesign(d));
+});
+
+test("leaving certificate dues follow statement carry-forward rules and fee permission", async (t) => {
+  const f=fixture();t.after(()=>f.sql.close());
+  f.setAuth({permissions:new Set(['templates.view','templates.issue','students.view','fees.print'])});
+  const base={templateId:'starter:student-0',revision:2,campusId:'campus',recipientIds:['student'],issueDate:'2026-12-03',custom:{conduct:'Good'},requestKey:crypto.randomUUID(),preview:true};
+  const res=await f.post('generate',base);
+  assert.equal(res.status,200,await res.clone().text());
+  assert.ok((await res.text()).includes('arrears are Nil'));
+  f.sql.prepare('UPDATE students SET opening_balance_due=1250 WHERE id=?').run('student');
+  const owing=await f.post('generate',base);
+  assert.equal(owing.status,200,await owing.clone().text());
+  assert.ok((await owing.text()).includes('1,250'));
+  f.setAuth({permissions:new Set(['templates.view','templates.issue','students.view'])});
+  const hidden=await f.post('generate',base);
+  assert.ok(!(await hidden.text()).includes('1,250'));
 });

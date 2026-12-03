@@ -117,6 +117,8 @@ export async function POST(request: Request) {
         String(v || "").slice(0, 4000),
       ]),
     );
+    if (people.length > 1 && (sheet.config.editableFields || []).some(k => k !== "conduct" && custom[k]?.trim()))
+      throw new TemplateError("Select one recipient for document-specific edits. Bulk issuance uses each student's recorded values.");
     const requestKey = String(body.requestKey || "");
     if (!/^[a-z0-9-]{12,80}$/i.test(requestKey))
       throw new TemplateError("Reopen generation and retry.");
@@ -175,6 +177,8 @@ export async function POST(request: Request) {
           custom,
           String(body.assessmentId || ""),
         );
+        if (!preview && sheet.config.editableFields?.includes("conduct") && (!data.values.conduct || !data.values.dues))
+          throw new TemplateError("Review the conduct remark and fee / dues arrears before issuing the school leaving certificate.");
         if (blank) {
           for (const key of Object.keys(data.values))
             if (
