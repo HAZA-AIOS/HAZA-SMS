@@ -16,8 +16,8 @@ export async function GET(request: Request) {
   const kind = (params.get("report") || "engagement") as ReportKind;
   if (!Object.hasOwn(reportDefinitions, kind)) return error("Unknown report.", 400);
   const f = Object.fromEntries(reportFilterKeys.map(key => [key, (params.get(key) || "").trim().slice(0, 100)])) as ReportFilters;
-  if (!params.has("campusId")) f.campusId = auth.activeCampusId || "";
-  if (f.campusId && !canAccessCampus(auth, f.campusId)) return error("Campus is outside your authorized scope.", 403);
+  if (f.campusId && (!canAccessCampus(auth, f.campusId) || (auth.activeCampusId && f.campusId !== auth.activeCampusId))) return error("Campus is outside your authorized scope.", 403);
+  f.campusId = auth.activeCampusId || f.campusId;
   if (!await enforceRateLimit(auth, format === "json" ? "lms.reports.view" : "lms.reports.export", format === "json" ? 60 : 10, 300)) return error("Too many report requests. Please try again shortly.", 429);
   try {
     let term: { starts_on: string; ends_on: string; academic_year_id: string; name: string } | undefined;
@@ -33,11 +33,11 @@ export async function GET(request: Request) {
         env.DB.prepare(`${q.cte} SELECT id,CASE WHEN grade_name IS NULL THEN name ELSE grade_name||' — '||name END name,campus_id,academic_year_id,grade_level_id,grade_name FROM scoped_classes ORDER BY name`).bind(...q.values).all(),
         env.DB.prepare(`${q.cte} SELECT DISTINCT y.id,y.name,y.is_current FROM academic_years y JOIN scoped_classes c ON c.academic_year_id=y.id WHERE y.organization_id=?1 ORDER BY y.is_current DESC,y.name DESC`).bind(...q.values).all(),
         env.DB.prepare(`${q.cte} SELECT DISTINCT t.id,t.name,t.academic_year_id FROM academic_terms t JOIN scoped_classes c ON c.academic_year_id=t.academic_year_id WHERE t.organization_id=?1 ORDER BY t.starts_on`).bind(...q.values).all(),
-        env.DB.prepare(`${q.cte} SELECT s.id,s.name FROM subjects s WHERE s.organization_id=?1 AND s.status='active' AND (?8='' OR EXISTS(SELECT 1 FROM teacher_subject_assignments t JOIN scoped_classes c ON c.id=t.class_id WHERE t.organization_id=?1 AND t.staff_id=?8 AND t.status='active' AND t.subject_id=s.id)) ORDER BY s.name`).bind(...q.values).all(),
+        env.DB.prepare(`${q.cte} SELECT s.id,s.name FROM subjects s WHERE s.organization_id=?1 AND s.status='active' AND (s.campus_id IS NULL OR ((?2='' OR s.campus_id=?2) AND (?9 IS NULL OR s.campus_id IN (SELECT value FROM json_each(?9))))) AND (?8='' OR EXISTS(SELECT 1 FROM teacher_subject_assignments t JOIN scoped_classes c ON c.id=t.class_id WHERE t.organization_id=?1 AND t.staff_id=?8 AND t.status='active' AND t.subject_id=s.id)) ORDER BY s.name`).bind(...q.values).all(),
         env.DB.prepare(`${q.cte} SELECT s.id,s.name,s.class_id FROM sections s JOIN scoped_classes c ON c.id=s.class_id WHERE s.organization_id=?1 AND (?8='' OR EXISTS(SELECT 1 FROM teacher_subject_assignments t WHERE t.organization_id=?1 AND t.staff_id=?8 AND t.class_id=s.class_id AND t.status='active' AND (t.section_id IS NULL OR t.section_id=s.id))) ORDER BY s.name`).bind(...q.values).all(),
       ]);
       return Response.json({ classes: classes.results, years: years.results, terms: terms.results, subjects: subjects.results, sections: sections.results,
-        campuses: auth.campuses.filter(c => canAccessCampus(auth, c.id)), activeCampusId: auth.activeCampusId, school: auth.schoolName, teacherScoped: Boolean(auth.linkedStaffId && !auth.organizationWide) }, { headers });
+        campuses: auth.campuses.filter(c => (!auth.activeCampusId || auth.activeCampusId === c.id) && canAccessCampus(auth, c.id)), activeCampusId: auth.activeCampusId, school: auth.schoolName, teacherScoped: Boolean(auth.linkedStaffId && !auth.organizationWide) }, { headers });
     }
     const rawPage = Number(params.get("page") || 1);
     if (!Number.isSafeInteger(rawPage) || rawPage < 1 || rawPage > 100000) return error("Invalid report page.", 400);

@@ -13,7 +13,7 @@ export function assessmentAudience(a: AuthzContext): Audience {
   return a.permissions.has('assignments.manage') ? 'manager' : 'denied';
 }
 export function assessmentCampus(a: AuthzContext, campus: string | null) {
-  return !!campus && (a.organizationWide || a.allowedCampusIds.has(campus));
+  return !!campus && (!a.activeCampusId || a.activeCampusId===campus) && (a.organizationWide || a.allowedCampusIds.has(campus));
 }
 export async function enrolled(db: DB, a: AuthzContext, x: Assessment, studentId: string, ignoreAssignment=false) {
   if (!assessmentCampus(a, x.campus_id)) return false;

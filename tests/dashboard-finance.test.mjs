@@ -5,7 +5,7 @@ function setup(actor=auth){const sql=new DatabaseSync(':memory:');for(const f of
  const db={prepare(q){let args=[];const execute=method=>{const values=[];const query=q.replace(/\?(\d+)/g,(_,n)=>{values.push(args[+n-1]);return '?'});return sql.prepare(query)[method](...values)};return{bind(...v){args=v;return this},async all(){return{results:execute('all')}},async first(){return execute('get')},async run(){return execute('run')}}}};
  const worker={'cloudflare:workers':{env:{DB:db}}};
  const cutoff=load(read('lib/finance-cash-cutoff.ts'),worker);
- const route=load(read('app/api/dashboard-finance/route.ts'),{...worker,'../../../lib/authorization':{authorize:async()=>actor,requireCampusAccess:async(a,id)=>id==='main'?null:Response.json({error:'Forbidden'},{status:403})},'../../../lib/finance-cash-cutoff':cutoff,'../../../lib/finance-cash':load(read('lib/finance-cash.ts'),{...worker,'./finance-cash-cutoff':cutoff}),'../../../lib/imported-ledger':load(read('lib/imported-ledger.ts'),worker),'../../../lib/finance-opening-income':load(read('lib/finance-opening-income.ts'),worker),'../../../lib/recorded-finance-assets':load(read('lib/recorded-finance-assets.ts'))});return{sql,route:route.GET};}
+ const route=load(read('app/api/dashboard-finance/route.ts'),{...worker,'../../../lib/collective-finance':load(read('lib/collective-finance.ts')),'../../../lib/authorization':{authorize:async()=>actor,requireCampusAccess:async(a,id)=>a.campuses.some(c=>c.id===id)?null:Response.json({error:'Forbidden'},{status:403})},'../../../lib/finance-cash-cutoff':cutoff,'../../../lib/finance-cash':load(read('lib/finance-cash.ts'),{...worker,'./finance-cash-cutoff':cutoff}),'../../../lib/imported-ledger':load(read('lib/imported-ledger.ts'),worker),'../../../lib/finance-opening-income':load(read('lib/finance-opening-income.ts'),worker),'../../../lib/recorded-finance-assets':load(read('lib/recorded-finance-assets.ts'))});return{sql,route:route.GET};}
 
 const request=(extra='')=>new Request('https://school.test/api/dashboard-finance?from=2024-04-01&to=2024-04-30'+extra);
 test('personal roles, insufficient payroll rights and forged campuses fail closed',async()=>{for(const a of [null,{...auth,organizationWide:false,personalStudent:true},{...auth,organizationWide:false,personalParent:true},{...auth,organizationWide:false,personalStaff:true},{...auth,permissions:new Set(['fees.financial'])}]){const t=setup(a);assert.equal((await t.route(request())).status,403);t.sql.close()}const t=setup();assert.equal((await t.route(request('&campusId=branch'))).status,403);t.sql.close()});
@@ -15,3 +15,30 @@ INSERT INTO student_security_deposit_transactions(id,organization_id,campus_id,s
 INSERT INTO student_historical_ledger_entries(id,organization_id,campus_id,student_id,migration_batch_id,source_system,source_reference,transaction_date,transaction_type,description,debit,credit,running_balance,created_by) VALUES('h','org','main','s','b','legacy_sms','H','2024-04-05','charge','Historical fee',2000,0,2000,'u');`);const r=await t.route(request());assert.equal(r.status,200);const d=await r.json();assert.equal(d.totals.feeCollections,500);assert.equal(d.position.receivables,2000);assert.equal(d.position.security,800);assert.equal(d.imported.fees.debit,2000);assert.deepEqual(d.positionCharts.receivables,[2000]);assert.deepEqual(d.imported.feeMonths,[{month:'2024-04',debit:2000,credit:0}]);assert.deepEqual(d.imported.staffMonths,[]);assert.deepEqual(d.closings,[]);assert.equal(r.headers.get('cache-control'),'private, no-store');t.sql.close()});
 test('cash snapshots use only latest approved closing, preserve zero and exclude draft payroll',async()=>{const t=setup();t.sql.exec(`INSERT INTO financial_accounts(id,organization_id,campus_id,name,code,account_type,created_by) VALUES('cash','org','main','Cash','C','cash','u');INSERT INTO financial_reconciliation_closings(id,organization_id,campus_id,financial_account_id,closing_date,system_amount,counted_amount,difference_amount,status,requested_by) VALUES('one','org','main','cash','2024-04-01',1000,1000,0,'approved','u'),('two','org','main','cash','2024-04-02',0,0,0,'approved','u'),('pending','org','main','cash','2024-04-03',3000,3000,0,'pending','u');
 INSERT INTO payroll_periods(id,organization_id,name,period_month,starts_on,ends_on,status,created_by) VALUES('draft','org','Draft','2024-04','2024-04-01','2024-04-30','draft','u'),('approved','org','Approved','2024-03','2024-03-01','2024-03-31','approved','u');INSERT INTO payroll_items(id,organization_id,payroll_period_id,campus_id,staff_id,salary_assignment_id,base_salary,net_salary) VALUES('d','org','draft','main','staff','assign',9000,9000),('a','org','approved','main','staff','assign',5000,5000);INSERT INTO payroll_payments(id,organization_id,campus_id,payroll_item_id,staff_id,amount,payment_date,created_by) VALUES('pay','org','main','a','staff',2000,'2024-04-05','u');`);const d=await(await t.route(request())).json();assert.equal(d.position.payrollPayable,3000);assert.equal(d.totals.payrollPaid,2000);assert.equal(d.closings.length,1);assert.equal(d.closings[0].counted_amount,0);assert.equal(d.closings[0].closing_date,'2024-04-02');t.sql.close()});
+
+test('financial dashboard follows Main, Hadi or both and a local filter cannot expand the selected campus',async()=>{
+ const campuses=[{id:'main',name:'Main'},{id:'branch',name:'Hadi'}];
+ for(const [activeCampusId,amount] of [['main',2000],['branch',9000],[null,11000]]){
+   const t=setup({...auth,campuses,activeCampusId});
+   try{
+     const response=await t.route(request());assert.equal(response.status,200);
+     const data=await response.json();assert.equal(data.position.receivables,amount);
+     assert.equal(data.campuses.length,activeCampusId?1:2);
+     if(activeCampusId)assert.equal((await t.route(request('&campusId='+(activeCampusId==='main'?'branch':'main')))).status,403);
+     else{assert.equal(data.campusName,'All campuses');assert.equal(data.canSetOpeningIncome,false);}
+   }finally{t.sql.close();}
+ }
+});
+
+test('combined fee totals, shared accounts and month reports reconcile separately from transaction rows',()=>{
+ const {collectiveFeeWorkspace}=load(read('lib/collective-finance.ts'));
+ const campus=(n)=>({campusId:String(n),campuses:[],expenses:[{id:'expense'+n,amount:n}],
+   categories:[{id:'shared',name:'Fee'}],canCopyMainStructures:true,financialTotals:{fee_collected:n},
+   report:[{period:'2026-12',collected:n,net:n}],balanceRegister:[{id:'student'+n,statement_campus_id:String(n)}],
+   accountSummaries:[{id:'shared',opening_balance:n===1?100:0,period_inflow:n,current_balance:n===1?101:n}]});
+ const data=collectiveFeeWorkspace([campus(1),campus(2)],[{id:'1',name:'Main'},{id:'2',name:'Hadi'}]);
+ assert.equal(data.campusId,'');assert.equal(data.categories.length,1);assert.equal(data.expenses.length,2);
+ assert.equal(data.accountSummaries[0].opening_balance,100);assert.equal(data.accountSummaries[0].current_balance,103);
+ assert.equal(data.financialTotals.fee_collected,3);assert.equal(data.report[0].collected,3);
+ assert.equal(data.canCopyMainStructures,false);assert.equal(data.balanceRegister.length,2);
+});

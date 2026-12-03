@@ -6,6 +6,7 @@ import { requestBiometricCamera, biometricCameraError } from "../lib/biometric-c
 import "./student-biometrics.css";
 
 type Student = {
+  campus_name: string;
   id: string;
   admission_number: string;
   first_name: string;
@@ -36,6 +37,7 @@ type Event = {
   section_name: string | null;
 };
 type Data = {
+  collective?: boolean;
   students: Student[];
   templates: Template[];
   events: Event[];
@@ -331,6 +333,16 @@ export default function StudentBiometricsPanel({
       setBusy(false);
     }
   }
+  if (!currentData && !campusId) return <p role="status">{message || "Loading student attendance…"}</p>;
+  if (currentData?.collective) return <section className="student-biometric-shell">
+    <h2>Student face attendance</h2>
+    <SearchFirstList label="students" live><section className="config-card biometric-register">
+      {currentData.students.map(student=><article key={student.id}><strong>{student.first_name} {student.last_name}</strong><small>{student.admission_number} · {student.campus_name} · {student.class_name}</small></article>)}
+    </section></SearchFirstList>
+    <SearchFirstList label="student scans" live><section className="config-card biometric-register"><h3>Recent student scans</h3>
+      {currentData.events.map(event=><article key={event.id}><strong>{event.student_name || "Unidentified"} · {event.outcome}</strong><small>{event.device_name} · {new Date(event.created_at).toLocaleString()}</small></article>)}
+    </section></SearchFirstList>
+  </section>;
   return (
     <section className="student-biometric-shell">
       <div className="student-biometric-heading">

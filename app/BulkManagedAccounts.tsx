@@ -41,7 +41,7 @@ export default function BulkManagedAccounts(){
   finally{setBusy(false);}
  }
  return <section className="access-card wide" aria-label="Bulk active account setup">
-  <div className="card-title"><div><h2>Bulk active accounts</h2><p>Preview missing student, guardian and staff logins for Main and Hadi. Only active current-year students, eligible linked guardians and active staff are considered.</p></div></div>
+  <div className="card-title"><div><h2>Bulk active accounts</h2><p>Preview missing student, guardian and staff logins for the selected campus scope. Only active current-year students, eligible linked guardians and active staff are considered.</p></div></div>
   <div className="access-form">
    <label>Staff roster exceptions (optional)<input aria-label="Staff roster exceptions" value={exclude} disabled={busy} onChange={e=>{setExclude(e.target.value);setPlan(null);}} placeholder="Employee references, separated by commas"/></label>
    <label>Run reference (optional)<input aria-label="Run reference" value={reportOnly} disabled={busy} onChange={e=>{setReportOnly(e.target.value);setPlan(null);}} placeholder="Use a previous run reference to recover verified counts"/></label>

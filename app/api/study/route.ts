@@ -11,14 +11,14 @@ export async function GET(request:Request) {
     const base={role,canAssign:staff(role)&&auth.permissions.has("assignments.manage"),activeCampusId:auth.activeCampusId,schoolWide:auth.organizationWide,teacherScoped:role==="teacher"};
     if(!staff(role)) return json({...base,children:role==="parent"?await children(auth):[],campuses:[],grades:[],teaching:[],classes:[],sections:[],years:[],subjects:[]});
     const org=auth.organizationId, campuses=auth.campuses.filter(c=>campusIds(auth).includes(c.id));
-    const scopes=role==="teacher"?await teachingScopes(env.DB,auth):[];
+    const scopes=role==="teacher"?(await teachingScopes(env.DB,auth)).filter(s=>campuses.some(c=>c.id===s.campus_id)):[];
     const campusJSON=JSON.stringify(campuses.map(c=>c.id));
     const [grades,classes,sections,years,subjects]=await Promise.all([
       env.DB.prepare("SELECT id,name FROM grade_levels WHERE organization_id=? AND status='active' ORDER BY sort_order,name").bind(org).all(),
       env.DB.prepare("SELECT c.id,c.campus_id,c.academic_year_id,c.grade_level_id,CASE WHEN g.name IS NULL THEN c.name ELSE g.name||' — '||c.name END name FROM classes c LEFT JOIN grade_levels g ON g.organization_id=c.organization_id AND g.id=c.grade_level_id WHERE c.organization_id=? AND c.status='active' AND (c.campus_id IS NULL OR c.campus_id IN (SELECT value FROM json_each(?))) ORDER BY g.sort_order,c.sort_order,c.name").bind(org,campusJSON).all(),
       env.DB.prepare("SELECT id,class_id,campus_id,name FROM sections WHERE organization_id=? AND status='active' AND campus_id IN (SELECT value FROM json_each(?)) ORDER BY name").bind(org,campusJSON).all(),
       env.DB.prepare("SELECT id,name,is_current FROM academic_years WHERE organization_id=? AND status='active' ORDER BY is_current DESC,starts_on DESC").bind(org).all(),
-      env.DB.prepare("SELECT id,name FROM subjects WHERE organization_id=? AND status='active' ORDER BY name").bind(org).all()
+      env.DB.prepare("SELECT id,name FROM subjects WHERE organization_id=? AND status='active' AND (campus_id IS NULL OR campus_id IN (SELECT value FROM json_each(?))) ORDER BY name").bind(org,campusJSON).all()
     ]);
     const scoped=(rows:Record<string,unknown>[],key:string)=>role==="teacher"?rows.filter(r=>scopes.some(s=>s[key]===r.id)):rows;
     return json({...base,campuses,grades:grades.results,teaching:scopes,classes:scoped(classes.results,"class_id"),sections:role==="teacher"?sections.results.filter(r=>scopes.some(s=>s.class_id===r.class_id&&s.campus_id===r.campus_id&&(!s.section_id||s.section_id===r.id))):sections.results,years:scoped(years.results,"academic_year_id"),subjects:scoped(subjects.results,"subject_id")});

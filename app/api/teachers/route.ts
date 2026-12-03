@@ -13,7 +13,7 @@ export async function GET(request: Request) {
     );
   const u = new URL(request.url),
     yearId = clean(u.searchParams.get("academicYearId")),
-    campusId = clean(u.searchParams.get("campusId"));
+    campusId = auth.activeCampusId || (auth.organizationWide ? clean(u.searchParams.get("campusId")) : "__no_campus__");
   const [
     assignments,
     classTeachers,
@@ -36,24 +36,24 @@ export async function GET(request: Request) {
       .bind(auth.organizationId, yearId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT id,employee_number,first_name,last_name,campus_id,designation FROM staff WHERE organization_id=?1 AND status='active' AND staff_category IN ('teaching','management') ORDER BY first_name,last_name",
+      "SELECT id,employee_number,first_name,last_name,campus_id,designation FROM staff WHERE organization_id=?1 AND status='active' AND staff_category IN ('teaching','management') AND (?2='' OR campus_id=?2) ORDER BY first_name,last_name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT id,name,code,campus_id,color,subject_type,default_weekly_periods,department FROM subjects WHERE organization_id=?1 AND status='active' ORDER BY name",
+      "SELECT id,name,code,campus_id,color,subject_type,default_weekly_periods,department FROM subjects WHERE organization_id=?1 AND status='active' AND (?2='' OR campus_id IS NULL OR campus_id=?2) ORDER BY name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.code,cl.campus_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' ORDER BY g.sort_order,cl.sort_order,cl.name",
+      "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.code,cl.campus_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' AND (?2='' OR cl.campus_id IS NULL OR cl.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,cl.name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id,se.campus_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.status='active' ORDER BY g.sort_order,cl.sort_order,se.name",
+      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id,se.campus_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.status='active' AND (?2='' OR se.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,se.name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
       "SELECT id,name,is_current FROM academic_years WHERE organization_id=?1 AND status!='archived' ORDER BY starts_on DESC",
@@ -61,12 +61,12 @@ export async function GET(request: Request) {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT id,name FROM campuses WHERE organization_id=?1 AND status='active' ORDER BY is_main DESC,name",
+      "SELECT id,name FROM campuses WHERE organization_id=?1 AND status='active' AND (?2='' OR id=?2) ORDER BY is_main DESC,name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, auth.activeCampusId || (auth.organizationWide ? "" : "__no_campus__"))
       .all(),
     env.DB.prepare(
-      `SELECT m.id,m.weekly_periods,m.is_compulsory,g.name grade_name,cl.name class_name,s.name subject_name,s.code subject_code,c.name campus_name,y.name academic_year_name,(SELECT count(*) FROM teacher_subject_assignments a WHERE a.organization_id=m.organization_id AND a.academic_year_id=m.academic_year_id AND a.subject_id=m.subject_id AND (m.class_id IS NULL OR a.class_id=m.class_id) AND (m.campus_id IS NULL OR a.campus_id=m.campus_id) AND a.status='active') teacher_count FROM curriculum_mappings m JOIN academic_years y ON y.id=m.academic_year_id JOIN grade_levels g ON g.id=m.grade_level_id LEFT JOIN classes cl ON cl.id=m.class_id JOIN subjects s ON s.id=m.subject_id LEFT JOIN campuses c ON c.id=m.campus_id WHERE m.organization_id=?1 AND m.status='active' AND (?2='' OR m.academic_year_id=?2) AND (?3='' OR m.campus_id IS NULL OR m.campus_id=?3) ORDER BY g.sort_order,s.name`,
+      `SELECT m.id,m.weekly_periods,m.is_compulsory,g.name grade_name,cl.name class_name,s.name subject_name,s.code subject_code,c.name campus_name,y.name academic_year_name,(SELECT count(*) FROM teacher_subject_assignments a WHERE a.organization_id=m.organization_id AND a.academic_year_id=m.academic_year_id AND a.subject_id=m.subject_id AND (m.class_id IS NULL OR a.class_id=m.class_id) AND (m.campus_id IS NULL OR a.campus_id=m.campus_id) AND (?3='' OR a.campus_id=?3) AND a.status='active') teacher_count FROM curriculum_mappings m JOIN academic_years y ON y.id=m.academic_year_id JOIN grade_levels g ON g.id=m.grade_level_id LEFT JOIN classes cl ON cl.id=m.class_id JOIN subjects s ON s.id=m.subject_id LEFT JOIN campuses c ON c.id=m.campus_id WHERE m.organization_id=?1 AND m.status='active' AND (?2='' OR m.academic_year_id=?2) AND (?3='' OR m.campus_id IS NULL OR m.campus_id=?3) ORDER BY g.sort_order,s.name`,
     )
       .bind(auth.organizationId, yearId, campusId)
       .all(),
@@ -103,6 +103,7 @@ export async function GET(request: Request) {
   }
   return Response.json(
     {
+      activeCampusId: auth.activeCampusId,
       assignments: assignments.results,
       classTeachers: classTeachers.results,
       curriculumCoverage: curriculumCoverage.results,

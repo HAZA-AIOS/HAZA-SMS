@@ -16,17 +16,17 @@ test("student directory refresh does not cancel a healthy in-flight request", as
   assert.doesNotMatch(panel, /query\.set\("campusId", initialCampusId\)/);
 });
 
-test("organization-wide student directory loads every accessible campus", async () => {
+test("organization-wide student directory follows the dashboard selection and keeps transfer destinations available", async () => {
   const page = await read("app/page.tsx");
   const panel = await read("app/StudentDirectoryPanel.tsx");
   assert.match(
     page,
-    /const directoryCampusId = organizationWide \? null : campusId/,
+    /const directoryCampusId = campusId \?\? \(organizationWide \? null :/,
   );
   assert.match(page, /campuses: accessibleCampuses/);
   assert.match(
     panel,
-    /\[directoryCampusFilter, setDirectoryCampusFilter\] = useState\(\s*data\.organizationWide \? "" : data\.activeCampusId/,
+    /\[directoryCampusFilter, setDirectoryCampusFilter\] = useState\(\s*data\.activeCampusId \?\? ""/,
   );
 });
 

@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   const auth = await authorize("staff_attendance.manage");
   if (!auth)
     return Response.json({ error: "Permission denied." }, { status: 403 });
-  const campusId = clean(new URL(request.url).searchParams.get("campusId"), 80),
+  const campusId = auth.activeCampusId || clean(new URL(request.url).searchParams.get("campusId"), 80),
     denied = await requireCampusAccess(
       auth,
       campusId,
@@ -73,6 +73,7 @@ export async function POST(request: Request) {
       "biometric.security.manage",
     );
   if (denied) return denied;
+  if(auth.activeCampusId && campusId!==auth.activeCampusId)return Response.json({error:"Choose the selected campus."},{status:403});
   const max = Math.max(3, Math.min(10, Number(body?.maxFailedAttempts) || 5)),
     lockout = Math.max(5, Math.min(120, Number(body?.lockoutMinutes) || 15)),
     ttl = Math.max(30, Math.min(120, Number(body?.challengeTtlSeconds) || 60)),
@@ -144,6 +145,7 @@ export async function PATCH(request: Request) {
       return Response.json({ error: "Device not found." }, { status: 404 });
     campusId = device.campus_id;
     if (!auth.attendanceDeviceAdminCampuses?.has(campusId)) return Response.json({error:"Only a campus administrator can unlock this device."},{status:403});
+    if(auth.activeCampusId && campusId!==auth.activeCampusId)return Response.json({error:"Choose the selected campus."},{status:403});
     const denied = await requireCampusAccess(
       auth,
       campusId,
@@ -164,6 +166,7 @@ export async function PATCH(request: Request) {
     if (!incident)
       return Response.json({ error: "Incident not found." }, { status: 404 });
     campusId = incident.campus_id;
+    if(auth.activeCampusId && campusId!==auth.activeCampusId)return Response.json({error:"Choose the selected campus."},{status:403});
     const denied = await requireCampusAccess(
       auth,
       campusId,
@@ -177,6 +180,7 @@ export async function PATCH(request: Request) {
       .run();
   } else {
     campusId = id;
+    if(auth.activeCampusId && campusId!==auth.activeCampusId)return Response.json({error:"Choose the selected campus."},{status:403});
     const denied = await requireCampusAccess(
       auth,
       campusId,

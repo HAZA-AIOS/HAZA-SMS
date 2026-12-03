@@ -1,3 +1,4 @@
+import {studentStatementCampus} from "../../../../../../lib/collective-finance";
 import { env } from "cloudflare:workers";
 import { authorize, requireCampusAccess } from "../../../../../../lib/authorization";
 import { ensureImportedLedgerRemovalSchema } from "../../../../../../lib/imported-ledger";
@@ -13,7 +14,9 @@ export async function GET(
   const auth = await authorize("fees.print");
   if (!auth || auth.personalParent || auth.personalStudent) return new Response("Forbidden", { status: 403 });
   const { id } = await params,
-    campusId = new URL(request.url).searchParams.get("campusId") || auth.activeCampusId || auth.campuses[0]?.id;
+    requestedCampus=new URL(request.url).searchParams.get("campusId"),
+    campusId=auth.activeCampusId||requestedCampus||(auth.organizationWide?await studentStatementCampus(env.DB,auth.organizationId,id,auth.campuses):null);
+  if(requestedCampus && ((auth.activeCampusId && auth.activeCampusId!==requestedCampus)||!auth.campuses.some(c=>c.id===requestedCampus)))return new Response("Campus access denied", {status:403});
   if (!campusId) return new Response("Select an active campus", { status: 400 });
   if (!auth.organizationWide && campusId !== auth.activeCampusId) return new Response("Campus access denied", {status:403});
   const denied = await requireCampusAccess(auth, campusId, "fees.print");

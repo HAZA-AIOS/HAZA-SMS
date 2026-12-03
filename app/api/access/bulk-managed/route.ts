@@ -78,11 +78,12 @@ async function roster(auth:Auth,exclude:string[]) {
     ...(exclude.includes(s.reference.toUpperCase())?{held:"Current-staff roster exception"}:{})};
  });
  const people=[...seenStudents.values(),...isolateDuplicateParents(guardians,childIds),...isolateDuplicateStaff(rosterStaff)]
+  .filter(person=>!auth.activeCampusId || person.campusId===auth.activeCampusId)
   .sort((a,b)=>campuses.findIndex(c=>c.id===a.campusId)-campuses.findIndex(c=>c.id===b.campusId)||kinds.indexOf(a.kind)-kinds.indexOf(b.kind)||a.id.localeCompare(b.id));
  for(const p of people)if(!p.name.trim())p.held="Missing name on official record";
  const pending=people.filter(p=>!p.existing&&!p.held);
- const digest=await sha256(JSON.stringify({org,actor:auth.userId,year:years.results[0].id,exclude,roles:roles.results.map(r=>[r.key,r.id,r.codes]),pending:pending.map(p=>[p.id,p.name,p.reference,p.role,p.campusIds])}));
- return {campuses,year:years.results[0].name,people,pending,digest,roles:new Map(roles.results.map(r=>[r.key,r.id])),usernames:new Set(usernames.results.map(u=>u.username))} as const;
+ const digest=await sha256(JSON.stringify({org,campus:auth.activeCampusId??null,actor:auth.userId,year:years.results[0].id,exclude,roles:roles.results.map(r=>[r.key,r.id,r.codes]),pending:pending.map(p=>[p.id,p.name,p.reference,p.role,p.campusIds])}));
+ return {campuses:campuses.filter(c=>!auth.activeCampusId||c.id===auth.activeCampusId),year:years.results[0].name,people,pending,digest,roles:new Map(roles.results.map(r=>[r.key,r.id])),usernames:new Set(usernames.results.map(u=>u.username))} as const;
 }
 type Plan=Extract<Awaited<ReturnType<typeof roster>>,{pending:unknown}>;
 async function report(auth:Auth,plan:Plan,runId:string){

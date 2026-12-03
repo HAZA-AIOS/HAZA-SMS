@@ -13,8 +13,8 @@ export async function GET(request:Request){
  if(!Object.hasOwn(insightDefinitions,kind)||!['json','csv','print'].includes(format))return fail('Unsupported report or format.');
  const f={} as ReportFilters;
  for(const key of reportFilterKeys){const v=(q.get(key)||'').trim();if(v.length>80)return fail('Invalid academic filter.');f[key]=v;}
- if(!q.has('campusId'))f.campusId=a.activeCampusId||'';
- if(f.campusId&&!canAccessCampus(a,f.campusId))return fail('Campus is outside your scope.',403);
+ if(f.campusId&&(!canAccessCampus(a,f.campusId)||(a.activeCampusId&&f.campusId!==a.activeCampusId)))return fail('Campus is outside your scope.',403);
+ f.campusId=a.activeCampusId||f.campusId;
  if(f.termId&&['mastery','certificates'].includes(kind))return fail('Mastery and certificate reports require all-time evidence within the chosen academic year. Clear the term filter.');
  const page=Number(q.get('page')||1),threshold=Number(q.get('threshold')||70);
  if(!Number.isSafeInteger(page)||page<1||page>10000||!Number.isFinite(threshold)||threshold<0||threshold>100)return fail('Invalid page or review threshold.');

@@ -19,7 +19,7 @@ type Entry = {
   created_by_name: string | null;
   deleted_by_name: string | null;
 };
-type Data = { student: Student; entries: Entry[]; includeRemoved: boolean };
+type Data = { canManage: boolean; student: Student; entries: Entry[]; includeRemoved: boolean };
 
 const money = (value: unknown) => `PKR ${Number(value || 0).toLocaleString()}`;
 
@@ -73,6 +73,7 @@ export default function ImportedLedgerManager({
   );
 
   const mutate = async (action: "remove" | "restore", mode: "selected" | "all", entryIds?: string[]) => {
+    if (!data?.canManage) return;
     const targets = action === "remove" ? active : removed;
     const rows = mode === "all" ? targets : entryIds ? targets.filter((row) => entryIds.includes(row.id)) : action === "remove" ? selectedActive : selectedRemoved;
     if (!rows.length) return;
@@ -166,10 +167,10 @@ export default function ImportedLedgerManager({
 
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy || !selectedActive.length} onClick={() => void mutate("remove", "selected")} className="rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm font-bold text-red-200 disabled:opacity-40">Remove selected ({selectedActive.length})</button>
-              <button type="button" disabled={busy || !active.length} onClick={() => void mutate("remove", "all")} className="rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm font-bold text-red-200 disabled:opacity-40">Remove full imported ledger</button>
-              {includeRemoved && <button type="button" disabled={busy || !selectedRemoved.length} onClick={() => void mutate("restore", "selected")} className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm font-bold text-emerald-200 disabled:opacity-40">Restore selected ({selectedRemoved.length})</button>}
-              {includeRemoved && removed.length > 0 && <button type="button" disabled={busy} onClick={() => void mutate("restore", "all")} className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm font-bold text-emerald-200 disabled:opacity-40">Restore all removed</button>}
+              <button type="button" disabled={!data?.canManage || busy || !selectedActive.length} onClick={() => void mutate("remove", "selected")} className="rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm font-bold text-red-200 disabled:opacity-40">Remove selected ({selectedActive.length})</button>
+              <button type="button" disabled={!data?.canManage || busy || !active.length} onClick={() => void mutate("remove", "all")} className="rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm font-bold text-red-200 disabled:opacity-40">Remove full imported ledger</button>
+              {includeRemoved && <button type="button" disabled={!data?.canManage || busy || !selectedRemoved.length} onClick={() => void mutate("restore", "selected")} className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm font-bold text-emerald-200 disabled:opacity-40">Restore selected ({selectedRemoved.length})</button>}
+              {includeRemoved && removed.length > 0 && <button type="button" disabled={!data?.canManage || busy} onClick={() => void mutate("restore", "all")} className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm font-bold text-emerald-200 disabled:opacity-40">Restore all removed</button>}
             </div>
             <button type="button" disabled={busy} onClick={() => { const next = !includeRemoved; setIncludeRemoved(next); void load(next); }} className="rounded-lg border border-white/10 px-3 py-2 text-sm font-semibold text-slate-300 hover:bg-white/[.06] disabled:opacity-40">
               {includeRemoved ? `Hide removed rows${removed.length ? ` (${removed.length})` : ""}` : "Show removed rows"}
@@ -182,7 +183,7 @@ export default function ImportedLedgerManager({
               <table className="w-full min-w-[940px] border-collapse text-left text-sm">
                 <thead className="sticky top-0 bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
                   <tr>
-                    <th className="p-3"><input type="checkbox" aria-label="Select all active imported rows" checked={active.length > 0 && active.every((row) => selected.has(row.id))} onChange={toggleAllActive} disabled={busy || !active.length} /></th>
+                    <th className="p-3"><input type="checkbox" aria-label="Select all active imported rows" checked={active.length > 0 && active.every((row) => selected.has(row.id))} onChange={toggleAllActive} disabled={!data?.canManage || busy || !active.length} /></th>
                     <th className="p-3">Date / reference</th><th className="p-3">Description</th><th className="p-3">Debit</th><th className="p-3">Credit</th><th className="p-3">Imported balance</th><th className="p-3">Status / action</th>
                   </tr>
                 </thead>
@@ -191,12 +192,12 @@ export default function ImportedLedgerManager({
                     const isRemoved = row.deleted_at != null;
                     return (
                       <tr key={row.id} className={`border-t border-white/[.07] ${isRemoved ? "bg-slate-900/70 text-slate-500" : "text-slate-200"}`}>
-                        <td className="p-3"><input type="checkbox" aria-label={`${isRemoved ? "Select removed" : "Select"} row ${row.source_reference}`} checked={selected.has(row.id)} onChange={() => toggle(row.id)} disabled={busy} /></td>
+                        <td className="p-3"><input type="checkbox" aria-label={`${isRemoved ? "Select removed" : "Select"} row ${row.source_reference}`} checked={selected.has(row.id)} onChange={() => toggle(row.id)} disabled={!data?.canManage || busy} /></td>
                         <td className="p-3"><strong>{row.transaction_date}</strong><small className="mt-1 block font-mono text-xs">{row.source_reference}</small></td>
                         <td className="p-3"><span>{row.description}</span><small className="mt-1 block text-xs text-slate-500">{row.transaction_type}{isRemoved && row.deleted_reason ? ` · ${row.deleted_reason}` : ""}</small></td>
                         <td className="p-3">{money(row.debit)}</td><td className="p-3">{money(row.credit)}</td><td className="p-3">{money(row.running_balance)}</td>
                         <td className="p-3">
-                          {isRemoved ? <button type="button" title="Restore imported row" aria-label={`Restore imported row ${row.source_reference}`} disabled={busy} onClick={() => void mutate("restore", "selected", [row.id])} className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-2 py-1 text-emerald-200 disabled:opacity-40">↶</button> : <button type="button" title="Remove imported row" aria-label={`Remove imported row ${row.source_reference}`} disabled={busy} onClick={() => void mutate("remove", "selected", [row.id])} className="rounded-lg border border-red-400/25 bg-red-400/10 px-2 py-1 text-red-200 disabled:opacity-40">⌫</button>}
+                          {isRemoved ? <button type="button" title="Restore imported row" aria-label={`Restore imported row ${row.source_reference}`} disabled={!data?.canManage || busy} onClick={() => void mutate("restore", "selected", [row.id])} className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-2 py-1 text-emerald-200 disabled:opacity-40">↶</button> : <button type="button" title="Remove imported row" aria-label={`Remove imported row ${row.source_reference}`} disabled={!data?.canManage || busy} onClick={() => void mutate("remove", "selected", [row.id])} className="rounded-lg border border-red-400/25 bg-red-400/10 px-2 py-1 text-red-200 disabled:opacity-40">⌫</button>}
                         </td>
                       </tr>
                     );

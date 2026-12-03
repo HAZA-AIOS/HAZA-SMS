@@ -15,8 +15,8 @@ export function questionMediaType(bytes:Uint8Array,mime:string){
 }
 export async function mediaBankAccess(db:D1Database,a:AuthzContext,bankId:string){
  if(!a.permissions.has('assignments.manage')||!['manager','teacher'].includes(assessmentAudience(a)))return false;
- const bank=await db.prepare('SELECT * FROM lms_question_banks WHERE organization_id=?1 AND id=?2').bind(a.organizationId,bankId).first<Row>();
- if(!bank)return false;if(a.organizationWide||bank.created_by===a.userId)return true;
+ const bank=await db.prepare('SELECT b.*,s.campus_id subject_campus_id FROM lms_question_banks b LEFT JOIN subjects s ON s.id=b.subject_id AND s.organization_id=b.organization_id WHERE b.organization_id=?1 AND b.id=?2').bind(a.organizationId,bankId).first<Row>();
+ if(!bank||(bank.subject_campus_id&&!assessmentCampus(a,bank.subject_campus_id)))return false;if(a.organizationWide||bank.created_by===a.userId)return true;
  if(!a.linkedStaffId||!bank.subject_id)return false;
  const scopes=(await db.prepare("SELECT campus_id FROM teacher_subject_assignments WHERE organization_id=?1 AND staff_id=?2 AND subject_id=?3 AND status='active'").bind(a.organizationId,a.linkedStaffId,bank.subject_id).all<Row>()).results;
  return scopes.some(x=>assessmentCampus(a,x.campus_id)&&(!a.activeCampusId||a.activeCampusId===x.campus_id));

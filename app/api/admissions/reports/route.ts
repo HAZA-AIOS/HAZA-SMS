@@ -11,7 +11,7 @@ export async function GET(request:Request){
   const url=new URL(request.url),format=clean(url.searchParams.get("format"),10);
   const auth=await authorize(format==="csv"?"admissions.export":"admissions.report");
   if(!auth)return Response.json({error:"You do not have permission to access admission reports."},{status:403});
-  const campusId=clean(url.searchParams.get("campusId")),academicYearId=clean(url.searchParams.get("academicYearId")),status=clean(url.searchParams.get("status"),20),from=clean(url.searchParams.get("from"),10),to=clean(url.searchParams.get("to"),10);
+  const campusId=auth.activeCampusId || (auth.organizationWide ? clean(url.searchParams.get("campusId")) : "__no_campus__"),academicYearId=clean(url.searchParams.get("academicYearId")),status=clean(url.searchParams.get("status"),20),from=clean(url.searchParams.get("from"),10),to=clean(url.searchParams.get("to"),10);
   if(status&&!statuses.includes(status))return Response.json({error:"Select a valid application status."},{status:400});
   if(campusId&&!await env.DB.prepare("SELECT id FROM campuses WHERE id=?1 AND organization_id=?2").bind(campusId,auth.organizationId).first())return Response.json({error:"Campus not found."},{status:404});
   const where=`a.organization_id=?1 AND (?2='' OR a.campus_id=?2) AND (?3='' OR a.academic_year_id=?3) AND (?4='' OR a.status=?4) AND (?5='' OR date(COALESCE(a.submitted_on,datetime(a.created_at/1000,'unixepoch')))>=?5) AND (?6='' OR date(COALESCE(a.submitted_on,datetime(a.created_at/1000,'unixepoch')))<=?6)`;

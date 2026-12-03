@@ -64,7 +64,7 @@ export default function TimetablePanel() {
       if (r.ok) {
         setData(j);
         if(j.selfService)setTab(current=>["schedules","periods","grid","conflicts"].includes(current)?"teachers":current);
-        setScheduleId((v) => v || j.schedules[0]?.id || "");
+        setScheduleId((current) => j.schedules.some(s=>s.id===current) ? current : j.campusId ? (j.schedules[0]?.id || "") : "");
         setTeacherId((v) => v || j.teachers[0]?.id || "");
       } else setMessage(j.error || "Unable to load timetable.");
     } catch {
@@ -82,11 +82,15 @@ export default function TimetablePanel() {
     e.preventDefault();
     setMessage("");
     const values: Record<string, FormDataEntryValue | boolean> = Object.fromEntries(new FormData(e.currentTarget));
+    const schedule = data.schedules.find(s=>s.id===values.scheduleId);
+    const entry = data.entries.find(e=>e.id===values.timetableEntryId);
+    const campusId = data.campusId || String(values.campusId || schedule?.campus_id || entry?.campus_id || "");
+    if(!campusId){setMessage("Select a campus in the dashboard to save this timetable record.");return;}
     if ("isBreak" in values) values.isBreak = true;
     const r = await fetch("/api/timetable", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action, campusId: data.campusId, ...values }),
+        body: JSON.stringify({ action, ...values, campusId }),
       }),
       j = (await r.json()) as { error?: string };
     if (!r.ok) {
@@ -96,8 +100,9 @@ export default function TimetablePanel() {
     await load();
   };
   const selectedSchedule = data.schedules.find((v) => v.id === scheduleId),
-    periods = data.periods.filter((v) => v.schedule_id === scheduleId),
-    entries = data.entries.filter((v) => v.schedule_id === scheduleId);
+    periods = data.periods.filter((v) => !scheduleId || v.schedule_id === scheduleId),
+    entries = data.entries.filter((v) => !scheduleId || v.schedule_id === scheduleId);
+  const scheduleLabels = new Map(data.schedules.map(s => [s.id, String(s.campus_name || "") + " · " + s.name]));
   const activeSeason = useMemo(() => {
     const now = new Date(),
       md = `${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -134,7 +139,7 @@ export default function TimetablePanel() {
                 {String(s.season).toUpperCase()} · {String(s.starts_on)} TO{" "}
                 {String(s.ends_on)}
               </small>
-              <h2>{s.name}</h2>
+              <h2>{s.name}</h2>{!data.campusId && <small>{String(s.campus_name || "")}</small>}
               <p>
                 {fmt(s.school_starts_at)}–{fmt(s.school_ends_at)}
               </p>
@@ -173,10 +178,11 @@ export default function TimetablePanel() {
                 <header>
                   <span>{s.season === "winter" ? "❄️" : "☀️"}</span>
                   <div>
-                    <h3>{s.name}</h3>
+                    <h3>{s.name}</h3>{!data.campusId && <small>{String(s.campus_name || "")}</small>}
                     <small>Campus schedule</small>
                   </div>
                 </header>
+                <input type="hidden" name="campusId" value={String(s.campus_id)} />
                 <input type="hidden" name="season" value={String(s.season)} />
                 <label>
                   Schedule name
@@ -265,9 +271,10 @@ export default function TimetablePanel() {
                   value={scheduleId}
                   onChange={(e) => setScheduleId(e.target.value)}
                 >
+                  {!data.campusId && <option value="">All schedules</option>}
                   {data.schedules.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name}
+                      {s.name}{!data.campusId && s.campus_name ? " · "+s.campus_name : ""}
                     </option>
                   ))}
                 </select>
@@ -313,7 +320,7 @@ export default function TimetablePanel() {
                   <article className={p.is_break ? "break" : ""} key={p.id}>
                     <b>{String(p.period_number).padStart(2, "0")}</b>
                     <div>
-                      <h3>{p.name}</h3>
+                      <h3>{p.name}</h3>{!scheduleId && <small>{scheduleLabels.get(String(p.schedule_id))}</small>}
                       <p>
                         {fmt(p.starts_at)}–{fmt(p.ends_at)}
                       </p>
@@ -343,15 +350,16 @@ export default function TimetablePanel() {
                   value={scheduleId}
                   onChange={(e) => setScheduleId(e.target.value)}
                 >
+                  {!data.campusId && <option value="">All schedules</option>}
                   {data.schedules.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name}
+                      {s.name}{!data.campusId && s.campus_name ? " · "+s.campus_name : ""}
                     </option>
                   ))}
                 </select>
               </label>
             </div>
-            {data.canManage && (
+            {data.canManage && selectedSchedule && (
               <form
                 className="timetable-entry-form"
                 onSubmit={(e) => submit(e, "create_entry")}
@@ -448,7 +456,7 @@ export default function TimetablePanel() {
                     <header>{name}</header>
                     {periods.map((p) => (
                       <div className={p.is_break ? "break" : ""} key={p.id}>
-                        <time>{fmt(p.starts_at)}</time>
+                        <time>{fmt(p.starts_at)}{!scheduleId && <small>{scheduleLabels.get(String(p.schedule_id))}</small>}</time>
                         {p.is_break ? (
                           <b>{p.name}</b>
                         ) : entries.filter(

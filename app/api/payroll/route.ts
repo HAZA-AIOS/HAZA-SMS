@@ -292,7 +292,7 @@ export async function POST(request: Request) {
     const staff = await env.DB.prepare(
       "SELECT id,campus_id,base_salary FROM staff WHERE id=?1 AND organization_id=?2 AND status='active' AND (?3 IS NULL OR campus_id=?3)",
     )
-      .bind(staffId, auth.organizationId, auth.organizationWide ? null : auth.activeCampusId)
+      .bind(staffId, auth.organizationId, auth.activeCampusId ?? (auth.organizationWide ? null : ""))
       .first<{ id: string; campus_id: string; base_salary: number | null }>();
     const base = payBasis === "hourly" ? Number(b?.baseSalary) : Number(staff?.base_salary);
     if (
@@ -383,7 +383,7 @@ export async function POST(request: Request) {
     const assignment = await env.DB.prepare(
       "SELECT a.id,a.staff_id,s.campus_id,s.base_salary FROM staff_salary_assignments a JOIN staff s ON s.id=a.staff_id AND s.organization_id=a.organization_id WHERE a.id=?1 AND a.organization_id=?2 AND a.status='active' AND s.status='active' AND (?3 IS NULL OR (a.campus_id=?3 AND s.campus_id=?3))",
     )
-      .bind(assignmentId, auth.organizationId, auth.organizationWide ? null : auth.activeCampusId)
+      .bind(assignmentId, auth.organizationId, auth.activeCampusId ?? (auth.organizationWide ? null : ""))
       .first<{
         id: string;
         staff_id: string;
@@ -465,7 +465,7 @@ export async function POST(request: Request) {
       assignment = await env.DB.prepare(
         "SELECT a.id,a.campus_id FROM staff_salary_assignments a WHERE a.id=?1 AND a.organization_id=?2 AND a.status='active' AND (?3 IS NULL OR (a.campus_id=?3 AND EXISTS(SELECT 1 FROM staff s WHERE s.id=a.staff_id AND s.organization_id=a.organization_id AND s.campus_id=?3)))",
       )
-        .bind(assignmentId, auth.organizationId, auth.organizationWide ? null : auth.activeCampusId)
+        .bind(assignmentId, auth.organizationId, auth.activeCampusId ?? (auth.organizationWide ? null : ""))
         .first<{ id: string; campus_id: string }>();
     if (!assignment)
       return Response.json(

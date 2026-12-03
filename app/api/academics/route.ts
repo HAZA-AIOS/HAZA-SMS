@@ -46,6 +46,7 @@ export async function GET() {
   const auth = await authorize("academics.view");
   if (!auth)
     return Response.json({ error: "Permission denied." }, { status: 403 });
+  const campusScope = JSON.stringify(auth.activeCampusId ? [auth.activeCampusId] : [...auth.allowedCampusIds]);
   const [
     years,
     terms,
@@ -72,29 +73,29 @@ export async function GET() {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT cl.*,c.name campus_name,y.name academic_year_name,g.name grade_name,(SELECT count(*) FROM sections s WHERE s.class_id=cl.id AND s.status='active') section_count,(SELECT count(*) FROM enrollments e WHERE e.class_id=cl.id AND e.status='active') student_count FROM classes cl LEFT JOIN campuses c ON c.id=cl.campus_id LEFT JOIN academic_years y ON y.id=cl.academic_year_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id WHERE cl.organization_id=?1 ORDER BY cl.sort_order,cl.name",
+      "SELECT cl.*,c.name campus_name,y.name academic_year_name,g.name grade_name,(SELECT count(*) FROM sections s WHERE s.class_id=cl.id AND s.organization_id=cl.organization_id AND s.campus_id IN (SELECT value FROM json_each(?2)) AND s.status='active') section_count,(SELECT count(*) FROM enrollments e WHERE e.class_id=cl.id AND e.organization_id=cl.organization_id AND e.campus_id IN (SELECT value FROM json_each(?2)) AND e.status='active') student_count FROM classes cl LEFT JOIN campuses c ON c.id=cl.campus_id LEFT JOIN academic_years y ON y.id=cl.academic_year_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id WHERE cl.organization_id=?1 AND (cl.campus_id IS NULL OR cl.campus_id IN (SELECT value FROM json_each(?2))) ORDER BY cl.sort_order,cl.name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT s.*,cl.name class_name,g.name grade_name,c.name campus_name,(SELECT count(*) FROM enrollments e WHERE e.section_id=s.id AND e.status='active') student_count FROM sections s JOIN classes cl ON cl.id=s.class_id AND cl.organization_id=s.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id JOIN campuses c ON c.id=s.campus_id WHERE s.organization_id=?1 ORDER BY g.sort_order,cl.sort_order,s.name",
+      "SELECT s.*,cl.name class_name,g.name grade_name,c.name campus_name,(SELECT count(*) FROM enrollments e WHERE e.section_id=s.id AND e.organization_id=s.organization_id AND e.campus_id=s.campus_id AND e.status='active') student_count FROM sections s JOIN classes cl ON cl.id=s.class_id AND cl.organization_id=s.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id JOIN campuses c ON c.id=s.campus_id WHERE s.organization_id=?1 AND s.campus_id IN (SELECT value FROM json_each(?2)) ORDER BY g.sort_order,cl.sort_order,s.name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT id,name,code,is_main FROM campuses WHERE organization_id=?1 AND status='active' ORDER BY is_main DESC,name",
+      "SELECT id,name,code,is_main FROM campuses WHERE organization_id=?1 AND id IN (SELECT value FROM json_each(?2)) AND status='active' ORDER BY is_main DESC,name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT s.*,(SELECT count(*) FROM curriculum_mappings m WHERE m.subject_id=s.id AND m.organization_id=s.organization_id AND m.status='active') mapping_count,(SELECT count(DISTINCT a.staff_id) FROM teacher_subject_assignments a WHERE a.subject_id=s.id AND a.organization_id=s.organization_id AND a.status='active') teacher_count FROM subjects s WHERE s.organization_id=?1 ORDER BY s.name",
+      "SELECT s.*,(SELECT count(*) FROM curriculum_mappings m WHERE m.subject_id=s.id AND m.organization_id=s.organization_id AND (m.campus_id IS NULL OR m.campus_id IN (SELECT value FROM json_each(?2))) AND m.status='active') mapping_count,(SELECT count(DISTINCT a.staff_id) FROM teacher_subject_assignments a WHERE a.subject_id=s.id AND a.organization_id=s.organization_id AND a.campus_id IN (SELECT value FROM json_each(?2)) AND a.status='active') teacher_count FROM subjects s WHERE s.organization_id=?1 AND (s.campus_id IS NULL OR s.campus_id IN (SELECT value FROM json_each(?2))) ORDER BY s.name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT m.*,y.name academic_year_name,c.name campus_name,g.name grade_name,cl.name class_name,s.name subject_name,s.code subject_code,s.color FROM curriculum_mappings m JOIN academic_years y ON y.id=m.academic_year_id LEFT JOIN campuses c ON c.id=m.campus_id JOIN grade_levels g ON g.id=m.grade_level_id LEFT JOIN classes cl ON cl.id=m.class_id JOIN subjects s ON s.id=m.subject_id WHERE m.organization_id=?1 ORDER BY y.starts_on DESC,g.sort_order,s.name",
+      "SELECT m.*,y.name academic_year_name,c.name campus_name,g.name grade_name,cl.name class_name,s.name subject_name,s.code subject_code,s.color FROM curriculum_mappings m JOIN academic_years y ON y.id=m.academic_year_id LEFT JOIN campuses c ON c.id=m.campus_id JOIN grade_levels g ON g.id=m.grade_level_id LEFT JOIN classes cl ON cl.id=m.class_id JOIN subjects s ON s.id=m.subject_id WHERE m.organization_id=?1 AND (coalesce(m.campus_id,cl.campus_id,s.campus_id) IS NULL OR coalesce(m.campus_id,cl.campus_id,s.campus_id) IN (SELECT value FROM json_each(?2))) ORDER BY y.starts_on DESC,g.sort_order,s.name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusScope)
       .all(),
   ]);
   return Response.json(

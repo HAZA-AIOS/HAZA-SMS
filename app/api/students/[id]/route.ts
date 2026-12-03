@@ -100,7 +100,7 @@ export async function GET(
   )
     .bind(id, auth.organizationId)
     .first();
-  if (!student)
+  if (!student || (auth.activeCampusId && student.home_campus_id !== auth.activeCampusId))
     return Response.json({ error: "Student not found." }, { status: 404 });
   const denied = await requireCampusAccess(
     auth,

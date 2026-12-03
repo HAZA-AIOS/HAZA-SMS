@@ -10,7 +10,7 @@ export async function GET(request: Request, context: { params: Promise<{ student
   const { studentId } = await context.params;
   const url = new URL(request.url), assessmentId = url.searchParams.get("assessmentId")?.slice(0, 80) || "";
   const assessment = await env.DB.prepare("SELECT * FROM assessments WHERE id=?1 AND organization_id=?2 AND status='published'").bind(assessmentId, auth.organizationId).first<Record<string, unknown>>();
-  if (!assessment) return new Response("Published result not found.", { status: 404 });
+  if (!assessment || (auth.activeCampusId && assessment.campus_id !== auth.activeCampusId)) return new Response("Published result not found.", { status: 404 });
   const denied = await requireCampusAccess(auth, String(assessment.campus_id), "result_cards.print"); if (denied) return denied;
   const student = await env.DB.prepare(`SELECT s.*,e.roll_number,c.name campus_name,cl.name class_name,se.name section_name,y.name academic_year_name,t.name term_name
     FROM students s JOIN enrollments e ON e.student_id=s.id AND e.organization_id=s.organization_id JOIN campuses c ON c.id=e.campus_id JOIN classes cl ON cl.id=e.class_id LEFT JOIN sections se ON se.id=e.section_id JOIN academic_years y ON y.id=e.academic_year_id LEFT JOIN academic_terms t ON t.id=?5

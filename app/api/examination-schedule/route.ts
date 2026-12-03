@@ -21,14 +21,13 @@ export async function GET(request: Request) {
       { error: "You do not have permission to view examination schedules." },
       { status: 403 },
     );
-  const campusId = auth.activeCampusId ?? auth.campuses[0]?.id;
-  if (!campusId)
-    return Response.json(
-      { error: "Select an active campus." },
-      { status: 400 },
-    );
-  const denied = await requireCampusAccess(auth, campusId, "examinations.view");
-  if (denied) return denied;
+  const campusId = auth.activeCampusId || "";
+  const visibleCampusIds = campusId ? [campusId] : [...auth.allowedCampusIds];
+  const campusScope = JSON.stringify(visibleCampusIds);
+  if (campusId) {
+    const denied = await requireCampusAccess(auth, campusId, "examinations.view");
+    if (denied) return denied;
+  }
   const assessmentId =
     new URL(request.url).searchParams.get("assessmentId")?.slice(0, 80) || "";
   const [
@@ -46,14 +45,14 @@ export async function GET(request: Request) {
     assessments,
   ] = await Promise.all([
     env.DB.prepare(
-      "SELECT e.*,c.name class_name,se.name section_name,s.name subject_name,st.first_name||' '||coalesce(st.last_name,'') invigilator_name FROM examination_timetable_entries e JOIN classes c ON c.id=e.class_id LEFT JOIN sections se ON se.id=e.section_id JOIN subjects s ON s.id=e.subject_id LEFT JOIN staff st ON st.id=e.invigilator_staff_id WHERE e.organization_id=?1 AND e.campus_id=?2 AND e.status!='cancelled' ORDER BY e.exam_date,e.starts_at",
+      "SELECT e.*,c.name class_name,se.name section_name,s.name subject_name,st.first_name||' '||coalesce(st.last_name,'') invigilator_name FROM examination_timetable_entries e JOIN classes c ON c.id=e.class_id LEFT JOIN sections se ON se.id=e.section_id JOIN subjects s ON s.id=e.subject_id LEFT JOIN staff st ON st.id=e.invigilator_staff_id WHERE e.organization_id=?1 AND e.campus_id IN (SELECT value FROM json_each(?2)) AND e.status!='cancelled' ORDER BY e.exam_date,e.starts_at",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT * FROM school_events WHERE organization_id=?1 AND (campus_id IS NULL OR campus_id=?2) AND status!='cancelled' ORDER BY starts_on,starts_at",
+      "SELECT * FROM school_events WHERE organization_id=?1 AND (campus_id IS NULL OR campus_id IN (SELECT value FROM json_each(?2))) AND status!='cancelled' ORDER BY starts_on,starts_at",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
       "SELECT id,name,is_current FROM academic_years WHERE organization_id=?1 AND status!='archived' ORDER BY is_current DESC",
@@ -66,34 +65,34 @@ export async function GET(request: Request) {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' AND (cl.campus_id IS NULL OR cl.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,cl.name",
+      "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' AND (cl.campus_id IS NULL OR cl.campus_id IN (SELECT value FROM json_each(?2))) ORDER BY g.sort_order,cl.sort_order,cl.name",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.campus_id=?2 AND se.status='active' ORDER BY g.sort_order,cl.sort_order,se.name",
+      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.campus_id IN (SELECT value FROM json_each(?2)) AND se.status='active' ORDER BY g.sort_order,cl.sort_order,se.name",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT id,name FROM subjects WHERE organization_id=?1 AND status='active' AND (campus_id IS NULL OR campus_id=?2) ORDER BY name",
+      "SELECT id,name FROM subjects WHERE organization_id=?1 AND status='active' AND (campus_id IS NULL OR campus_id IN (SELECT value FROM json_each(?2))) ORDER BY name",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT id,first_name||' '||coalesce(last_name,'') name FROM staff WHERE organization_id=?1 AND campus_id=?2 AND status='active' ORDER BY first_name",
+      "SELECT id,first_name||' '||coalesce(last_name,'') name FROM staff WHERE organization_id=?1 AND campus_id IN (SELECT value FROM json_each(?2)) AND status='active' ORDER BY first_name",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT t.*,(SELECT count(*) FROM assessments a WHERE a.examination_type_id=t.id AND a.organization_id=t.organization_id) used_count FROM examination_types t WHERE organization_id=?1 ORDER BY name",
+      "SELECT t.*,(SELECT count(*) FROM assessments a WHERE a.examination_type_id=t.id AND a.organization_id=t.organization_id AND a.campus_id IN (SELECT value FROM json_each(?2))) used_count FROM examination_types t WHERE organization_id=?1 ORDER BY name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT g.*,y.name academic_year_name,(SELECT count(*) FROM assessments a WHERE a.grading_scheme_id=g.id AND a.organization_id=g.organization_id) used_count FROM grading_schemes g LEFT JOIN academic_years y ON y.id=g.academic_year_id WHERE g.organization_id=?1 ORDER BY g.is_default DESC,g.name",
+      "SELECT g.*,y.name academic_year_name,(SELECT count(*) FROM assessments a WHERE a.grading_scheme_id=g.id AND a.organization_id=g.organization_id AND a.campus_id IN (SELECT value FROM json_each(?2))) used_count FROM grading_schemes g LEFT JOIN academic_years y ON y.id=g.academic_year_id WHERE g.organization_id=?1 ORDER BY g.is_default DESC,g.name",
     )
-      .bind(auth.organizationId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
       "SELECT b.* FROM grade_boundaries b JOIN grading_schemes g ON g.id=b.grading_scheme_id WHERE b.organization_id=?1 AND g.organization_id=?1 ORDER BY b.grading_scheme_id,b.minimum_percentage DESC",
@@ -101,9 +100,9 @@ export async function GET(request: Request) {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT a.*,(SELECT count(*) FROM assessment_marks m WHERE m.assessment_id=a.id AND m.organization_id=a.organization_id) marked_count,(SELECT count(*) FROM result_publications p WHERE p.assessment_id=a.id AND p.organization_id=a.organization_id) history_count,et.name examination_type_name,et.assessment_mode,c.name class_name,se.name section_name,s.name subject_name,g.name grading_scheme_name,t.name term_name FROM assessments a JOIN examination_types et ON et.id=a.examination_type_id JOIN classes c ON c.id=a.class_id LEFT JOIN sections se ON se.id=a.section_id JOIN subjects s ON s.id=a.subject_id LEFT JOIN grading_schemes g ON g.id=a.grading_scheme_id LEFT JOIN academic_terms t ON t.id=a.term_id WHERE a.organization_id=?1 AND a.campus_id=?2 ORDER BY a.assessment_date DESC,a.title",
+      "SELECT a.*,(SELECT count(*) FROM assessment_marks m WHERE m.assessment_id=a.id AND m.organization_id=a.organization_id) marked_count,(SELECT count(*) FROM result_publications p WHERE p.assessment_id=a.id AND p.organization_id=a.organization_id) history_count,et.name examination_type_name,et.assessment_mode,c.name class_name,se.name section_name,s.name subject_name,g.name grading_scheme_name,t.name term_name FROM assessments a JOIN examination_types et ON et.id=a.examination_type_id JOIN classes c ON c.id=a.class_id LEFT JOIN sections se ON se.id=a.section_id JOIN subjects s ON s.id=a.subject_id LEFT JOIN grading_schemes g ON g.id=a.grading_scheme_id LEFT JOIN academic_terms t ON t.id=a.term_id WHERE a.organization_id=?1 AND a.campus_id IN (SELECT value FROM json_each(?2)) ORDER BY a.assessment_date DESC,a.title",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
   ]);
   if(teachingOnly(auth)){
@@ -132,7 +131,7 @@ export async function GET(request: Request) {
         .bind(
           assessmentId,
           auth.organizationId,
-          campusId,
+          selected.campus_id,
           selected.academic_year_id,
           selected.class_id,
           selected.section_id || "",

@@ -1,3 +1,5 @@
+import {collectiveFeeWorkspace,studentStatementCampus} from "../../../lib/collective-finance";
+import type {AuthzContext} from "../../../lib/authorization";
 import { env } from "cloudflare:workers";
 import { authorize, requireCampusAccess } from "../../../lib/authorization";
 import {
@@ -142,16 +144,27 @@ export async function GET(request: Request) {
       { error: "You do not have permission to view fees." },
       { status: 403 },
     );
-  const campusId = auth.activeCampusId ?? auth.campuses[0]?.id;
-  if (!campusId)
-    return Response.json(
-      { error: "Select an active campus." },
-      { status: 400 },
-    );
-  const denied = await requireCampusAccess(auth, campusId, "fees.view");
-  if (denied) return denied;
+  const url=new URL(request.url);
+  const requested=clean(url.searchParams.get("campusId"));
+  if(requested && ((auth.activeCampusId && requested!==auth.activeCampusId)||!auth.campuses.some(c=>c.id===requested)))return Response.json({error:"Campus access denied."},{status:403});
+  let campusId=auth.activeCampusId||requested;
+  const studentId=clean(url.searchParams.get("studentId"));
+  if(!campusId && auth.organizationWide && studentId){
+    campusId=await studentStatementCampus(env.DB,auth.organizationId,studentId,auth.campuses)||"";
+    if(!campusId)return Response.json({error:"Student fee account not found."},{status:404});
+  }
+  if(!campusId && (!auth.organizationWide || !auth.campuses.length))return Response.json({error:"Select an active campus."},{status:400});
   await ensurePayrollCashAccountSchema();
   await ensureImportedLedgerRemovalSchema();
+  if(campusId)return readCampusFees(request,auth,campusId);
+  const results=await Promise.all(auth.campuses.map(c=>readCampusFees(request,auth,c.id)));
+  const error=results.find(r=>!r.ok);if(error)return error;
+  const workspaces=await Promise.all(results.map(r=>r.json() as Promise<Record<string,unknown>>));
+  return Response.json(collectiveFeeWorkspace(workspaces,auth.campuses),{headers:{"cache-control":"private, no-store"}});
+}
+async function readCampusFees(request:Request,auth:AuthzContext,campusId:string){
+  const denied = await requireCampusAccess(auth, campusId, "fees.view");
+  if (denied) return denied;
   const url = new URL(request.url),
     ledgerStudentId = clean(url.searchParams.get("studentId")),
     today = new Date().toISOString().slice(0, 10),
@@ -253,7 +266,7 @@ export async function GET(request: Request) {
         }));
     return Response.json(
       {
-        student,
+        student:{...student,statement_campus_id:campusId},
         summary: canViewFinancial ? totals : null,
         invoices: canViewFinancial ? invoices.results : hide(invoices.results),
         payments: canViewFinancial ? payments.results : hide(payments.results),
@@ -527,7 +540,7 @@ export async function GET(request: Request) {
   return Response.json(
     {
       campusId,
-      campuses: auth.campuses,
+      campuses: auth.campuses.filter(c=>!auth.activeCampusId || c.id===auth.activeCampusId),
       categories: categories.results,
       structures: redact(structures.results),
       items: redact(items.results),
@@ -550,7 +563,7 @@ export async function GET(request: Request) {
       financialAccounts: redact(scopedAccounts(financialAccounts.results)),
       approvalRequests: redact(approvalRequests.results),
       accountSummaries: redact(scopedAccounts(accountSummaries.results)),
-      balanceRegister: redact(balanceRegister.results),
+      balanceRegister: redact(balanceRegister.results).map(row=>({...row as Record<string,unknown>,statement_campus_id:campusId})),
       canCopyMainStructures: auth.organizationWide && auth.permissions.has("settings.edit") && auth.permissions.has("fees.manage") &&
         canViewFinancial && /^hadi campus$/i.test(auth.campuses.find(c=>c.id===campusId)?.name??""),
       canManage: auth.permissions.has("fees.manage"),
@@ -615,6 +628,7 @@ export async function POST(request: Request) {
       { error: "You do not have permission for this action." },
       { status: 403 },
     );
+  if(auth.activeCampusId && campusId!==auth.activeCampusId)return Response.json({error:"Select the target campus before changing its financial records."},{status:403});
   const denied = await requireCampusAccess(auth, campusId, permission);
   if (denied) return denied;
   const datedMutation = clean(
@@ -2023,6 +2037,7 @@ async function mutationContext(request: Request) {
         { status: 403 },
       ),
     } as const;
+  if(auth.activeCampusId && campusId!==auth.activeCampusId)return {response:Response.json({error:"Select the target campus before changing its financial records."},{status:403})} as const;
   const denied = await requireCampusAccess(auth, campusId, permission);
   if (denied) return { response: denied } as const;
   return { auth, body, entity, id, campusId } as const;

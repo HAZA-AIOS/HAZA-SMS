@@ -17,6 +17,7 @@ const accents = ["#8b5cf6", "#22c55e", "#f97316", "#d946ef"];
 export default function HomeDashboardPanel({
   schoolName,
   homeCampus,
+  selectedCampusId,
   userName,
   accessData,
   configurationData,
@@ -33,6 +34,7 @@ export default function HomeDashboardPanel({
   onNavigate,
 }: {
   schoolName: string;
+  selectedCampusId: string | null;
   homeCampus: {academicYear:string | null;classes:number;sections:number;subjects:number} | null;
   userName: string;
   accessData: AccessData | null;
@@ -54,7 +56,6 @@ export default function HomeDashboardPanel({
   const currentYear = configurationData?.academicYears.find(
     (year) => year.is_current,
   );
-  const selectedCampusId = studentData?.activeCampusId ?? null;
   const selectedCampusStudents = selectedCampusId
     ? studentData?.campusSummary?.find(
         (campus) => campus.campus_id === selectedCampusId,
@@ -70,7 +71,7 @@ export default function HomeDashboardPanel({
     ? Number(selectedCampusStudents?.archived ?? 0)
     : studentData?.summary.archived ?? 0;
   const activeCampuses =
-    configurationData?.campuses.filter((campus) => campus.status === "active")
+    configurationData?.campuses.filter((campus) => campus.status === "active" && (!selectedCampusId || campus.id === selectedCampusId))
       .length ?? 0;
   const activeUsers =
     accessData?.users.filter((user) => user.status === "active").length ?? 0;

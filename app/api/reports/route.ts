@@ -597,7 +597,7 @@ export async function GET(request: Request) {
       { status: 403 },
     );
   const available = reports.filter((r) => auth.permissions.has(r.permission));
-  const campuses = auth.campuses.filter(c => auth.organizationWide || c.id === auth.activeCampusId);
+  const campuses = auth.campuses.filter(c => auth.activeCampusId ? c.id===auth.activeCampusId : auth.organizationWide);
   if (!key) {
     const years = await env.DB.prepare(
       "SELECT id,name,is_current FROM academic_years WHERE organization_id=?1 ORDER BY starts_on DESC",
@@ -609,7 +609,7 @@ export async function GET(request: Request) {
         reports: available,
         campuses,
         defaultCampusId: auth.activeCampusId,
-        allCampuses: auth.organizationWide,
+        allCampuses: auth.organizationWide && !auth.activeCampusId,
         academicYears: years.results,
         canExport: auth.permissions.has("reports.export"),
       },
@@ -623,9 +623,8 @@ export async function GET(request: Request) {
       { status: 403 },
     );
   const requestedCampus = clean(url.searchParams.get("campusId"));
-  const campusId = auth.organizationWide
-    ? requestedCampus
-    : (auth.activeCampusId ?? "");
+  const campusId = auth.activeCampusId || (auth.organizationWide ? requestedCampus : "");
+  if(requestedCampus && auth.activeCampusId && requestedCampus!==auth.activeCampusId)return Response.json({error:"Campus access denied."},{status:403});
   if (!auth.organizationWide && (!campusId || (requestedCampus && requestedCampus !== campusId))) return Response.json({error:"Campus access denied."},{status:403});
   if (campusId && !auth.allowedCampusIds.has(campusId))
     return Response.json({ error: "Campus access denied." }, { status: 403 });

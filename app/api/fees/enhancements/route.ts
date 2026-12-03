@@ -33,10 +33,10 @@ export async function GET() {
       { error: "You do not have permission to view fee support records." },
       { status: 403 },
     );
-  const campusId = auth.activeCampusId ?? auth.campuses[0]?.id;
-  if (!campusId)
+  const campusId = auth.activeCampusId ?? null;
+  if (!campusId && !auth.organizationWide)
     return Response.json({ error: "Select an active campus." }, { status: 400 });
-  const denied = await requireCampusAccess(auth, campusId, "fees.view");
+  const denied = campusId && await requireCampusAccess(auth, campusId, "fees.view");
   if (denied) return denied;
 
   const [concessions, plans, installments, credits, balances, students, invoices, categories, years, accounts] =
@@ -49,7 +49,7 @@ export async function GET() {
         LEFT JOIN fee_categories fc ON fc.id=c.fee_category_id
         LEFT JOIN users requester ON requester.id=c.requested_by
         LEFT JOIN users decider ON decider.id=c.decided_by
-        WHERE c.organization_id=?1 AND c.campus_id=?2
+        WHERE c.organization_id=?1 AND (?2 IS NULL OR c.campus_id=?2)
         ORDER BY CASE c.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,c.created_at DESC`,
       )
         .bind(auth.organizationId, campusId)
@@ -59,13 +59,13 @@ export async function GET() {
         trim(s.first_name||' '||coalesce(s.last_name,'')) student_name,s.admission_number
         FROM fee_installment_plans p JOIN fee_invoices i ON i.id=p.invoice_id
         JOIN students s ON s.id=p.student_id
-        WHERE p.organization_id=?1 AND p.campus_id=?2 ORDER BY p.created_at DESC`,
+        WHERE p.organization_id=?1 AND (?2 IS NULL OR p.campus_id=?2) ORDER BY p.created_at DESC`,
       )
         .bind(auth.organizationId, campusId)
         .all<Record<string, unknown>>(),
       env.DB.prepare(
         `SELECT x.* FROM fee_installments x JOIN fee_installment_plans p ON p.id=x.plan_id
-        WHERE x.organization_id=?1 AND p.campus_id=?2 ORDER BY x.plan_id,x.sequence_number`,
+        WHERE x.organization_id=?1 AND (?2 IS NULL OR p.campus_id=?2) ORDER BY x.plan_id,x.sequence_number`,
       )
         .bind(auth.organizationId, campusId)
         .all<Record<string, unknown>>(),
@@ -75,20 +75,20 @@ export async function GET() {
         FROM student_fee_credit_transactions t JOIN students s ON s.id=t.student_id
         LEFT JOIN fee_invoices i ON i.id=t.invoice_id LEFT JOIN financial_accounts a ON a.id=t.financial_account_id
         LEFT JOIN users creator ON creator.id=t.created_by
-        WHERE t.organization_id=?1 AND t.campus_id=?2 ORDER BY t.transaction_date DESC,t.created_at DESC LIMIT 500`,
+        WHERE t.organization_id=?1 AND (?2 IS NULL OR t.campus_id=?2) ORDER BY t.transaction_date DESC,t.created_at DESC LIMIT 500`,
       )
         .bind(auth.organizationId, campusId)
         .all<Record<string, unknown>>(),
       env.DB.prepare(
         `SELECT student_id,sum(amount) balance FROM student_fee_credit_transactions
-        WHERE organization_id=?1 AND campus_id=?2 AND status='posted' GROUP BY student_id`,
+        WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2) AND status='posted' GROUP BY student_id`,
       )
         .bind(auth.organizationId, campusId)
         .all<Record<string, unknown>>(),
       env.DB.prepare(
         `SELECT DISTINCT s.id,s.admission_number,trim(s.first_name||' '||coalesce(s.last_name,'')) student_name,
         e.academic_year_id,CASE WHEN g.name IS NULL OR g.name='' THEN coalesce(cl.name,'Unassigned') ELSE g.name||' — '||coalesce(cl.name,'Unassigned') END||CASE WHEN se.name IS NULL OR se.name='' THEN '' ELSE ' — '||se.name END placement
-        FROM students s JOIN enrollments e ON e.student_id=s.id AND e.organization_id=s.organization_id AND e.campus_id=?2 AND e.status='active'
+        FROM students s JOIN enrollments e ON e.student_id=s.id AND e.organization_id=s.organization_id AND (?2 IS NULL OR e.campus_id=?2) AND e.status='active'
         LEFT JOIN classes cl ON cl.id=e.class_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id LEFT JOIN sections se ON se.id=e.section_id
         WHERE s.organization_id=?1 AND s.enrollment_status='active' ORDER BY s.first_name,s.last_name`,
       )
@@ -98,7 +98,7 @@ export async function GET() {
         `SELECT i.id,i.student_id,i.invoice_number,i.billing_month,i.total_amount,i.paid_amount,i.balance_amount,i.status,
         trim(s.first_name||' '||coalesce(s.last_name,'')) student_name,s.admission_number
         FROM fee_invoices i JOIN students s ON s.id=i.student_id
-        WHERE i.organization_id=?1 AND i.campus_id=?2 AND i.status IN ('unpaid','partial') AND i.balance_amount>0
+        WHERE i.organization_id=?1 AND (?2 IS NULL OR i.campus_id=?2) AND i.status IN ('unpaid','partial') AND i.balance_amount>0
         ORDER BY i.due_on,i.created_at`,
       )
         .bind(auth.organizationId, campusId)
@@ -114,7 +114,7 @@ export async function GET() {
         .bind(auth.organizationId)
         .all<Record<string, unknown>>(),
       env.DB.prepare(
-        "SELECT id,name,account_type FROM financial_accounts WHERE organization_id=?1 AND (campus_id IS NULL OR campus_id=?2) AND status='active' ORDER BY account_type,name",
+        "SELECT id,name,account_type FROM financial_accounts WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2 OR (campus_id IS NULL AND EXISTS(SELECT 1 FROM campuses main WHERE main.organization_id=?1 AND main.id=?2 AND main.is_main=1))) AND status='active' ORDER BY account_type,name",
       )
         .bind(auth.organizationId, campusId)
         .all<Record<string, unknown>>(),
@@ -160,11 +160,11 @@ export async function GET() {
       categories: categories.results,
       academicYears: years.results,
       financialAccounts: accounts.results,
-      canManage: auth.permissions.has("fees.manage"),
-      canInvoice: auth.permissions.has("fees.invoice"),
-      canCollect: auth.permissions.has("fees.collect"),
-      canImportOpeningCredit: auth.organizationWide && auth.permissions.has("settings.edit") && auth.permissions.has("finance.accounts") && auth.permissions.has("fees.collect"),
-      canApprove: auth.permissions.has("finance.approve"),
+      canManage: Boolean(campusId) && auth.permissions.has("fees.manage"),
+      canInvoice: Boolean(campusId) && auth.permissions.has("fees.invoice"),
+      canCollect: Boolean(campusId) && auth.permissions.has("fees.collect"),
+      canImportOpeningCredit: Boolean(campusId) && auth.organizationWide && auth.permissions.has("settings.edit") && auth.permissions.has("finance.accounts") && auth.permissions.has("fees.collect"),
+      canApprove: Boolean(campusId) && auth.permissions.has("finance.approve"),
       canViewFinancial,
     },
     { headers: { "cache-control": "private, no-store" } },
@@ -191,6 +191,7 @@ export async function POST(request: Request) {
         : "fees.manage";
   if (!auth.permissions.has(permission))
     return Response.json({ error: "You do not have permission for this action." }, { status: 403 });
+  if (auth.activeCampusId && campusId !== auth.activeCampusId) return Response.json({error:"Choose the selected campus."},{status:403});
   const denied = await requireCampusAccess(auth, campusId, permission);
   if (denied) return denied;
 

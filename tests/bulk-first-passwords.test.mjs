@@ -44,6 +44,8 @@ test('campus and class filters isolate first-time students, distinct families an
     assert.equal((await counts('teacher','class')).eligible,1);assert.equal((await counts('teacher','wrong')).eligible,0);
     f.sql.exec("INSERT INTO class_teacher_assignments(id,organization_id,academic_year_id,campus_id,staff_id,class_id,scope_key,assigned_by) VALUES('cta','org','year','campus','staff','wrong','w','teacher')");
     assert.equal((await counts('teacher','wrong')).eligible,1);
+    assert.equal((await f.call('parent','',undefined,'campus2')).status,400);
+    f.setAuth({activeCampusId:null});
     assert.equal((await counts('parent','','campus2')).eligible,0);
     assert.equal((await f.call('parent','class',undefined,'campus2')).status,400);
     f.sql.exec("UPDATE enrollments SET status='withdrawn' WHERE student_id='peer'");

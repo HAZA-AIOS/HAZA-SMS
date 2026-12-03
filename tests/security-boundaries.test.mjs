@@ -627,7 +627,7 @@ test("teacher timetables, room conflicts and substitutions are protected and ten
     "drizzle/0020_teacher_timetable_substitutions.sql",
   );
   const backup = await read("app/api/security/backups/route.ts");
-  assert.match(source, /staff WHERE organization_id=\?1 AND campus_id=\?2/);
+  assert.match(source, /staff WHERE organization_id=\?1 AND campus_id IN \(SELECT value FROM json_each\(\?2\)\)/);
   assert.doesNotMatch(
     source,
     /staff WHERE organization_id=\?1 AND home_campus_id/,
@@ -917,7 +917,7 @@ test("examination performance analysis is filtered, tenant scoped and exportable
     route,
     /requireCampusAccess\(auth, campusId, "examinations\.performance\.view"\)/,
   );
-  assert.match(route, /a\.organization_id=\?1 AND a\.campus_id=\?2/);
+  assert.match(route, /a\.organization_id=\?1 AND a\.campus_id IN \(SELECT value FROM json_each\(\?2\)\)/);
   assert.match(route, /academicYearId/);
   assert.match(route, /rank\(\) OVER/);
   assert.match(route, /format"\) === "csv"/);

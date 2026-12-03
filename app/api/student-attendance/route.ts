@@ -20,7 +20,8 @@ function classAllowed(allowed:Set<string>|null,classId:string,sectionId:string){
 
 export async function GET(request:Request){
   const auth=await authorize("student_attendance.view");if(!auth)return Response.json({error:"You do not have permission to view student attendance."},{status:403});
-  const url=new URL(request.url),date=clean(url.searchParams.get("date"),10),campusId=clean(url.searchParams.get("campusId"))||auth.activeCampusId||"",academicYearId=clean(url.searchParams.get("academicYearId")),classId=clean(url.searchParams.get("classId")),sectionId=clean(url.searchParams.get("sectionId")),studentId=clean(url.searchParams.get("studentId"));
+  const url=new URL(request.url),date=clean(url.searchParams.get("date"),10),campusId=auth.activeCampusId||clean(url.searchParams.get("campusId"))||"",academicYearId=clean(url.searchParams.get("academicYearId")),classId=clean(url.searchParams.get("classId")),sectionId=clean(url.searchParams.get("sectionId")),studentId=clean(url.searchParams.get("studentId"));
+  if(auth.activeCampusId&&url.searchParams.get("campusId")&&url.searchParams.get("campusId")!==auth.activeCampusId)return Response.json({error:"Choose a campus inside the current dashboard scope."},{status:403});
   if(campusId){const denied=await requireCampusAccess(auth,campusId,"student.attendance.view");if(denied)return denied;}
   const [years,campuses,classes,sections,recent]=await Promise.all([
     env.DB.prepare("SELECT id,name,is_current,starts_on,ends_on FROM academic_years WHERE organization_id=?1 AND status!='archived' ORDER BY is_current DESC,starts_on DESC").bind(auth.organizationId).all(),

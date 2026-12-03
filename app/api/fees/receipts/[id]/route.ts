@@ -28,7 +28,7 @@ export async function GET(
   )
     .bind(id, auth.organizationId)
     .first<Record<string, unknown>>();
-  if (!payment) return new Response("Receipt not found", { status: 404 });
+  if (!payment || (auth.activeCampusId && payment.campus_id !== auth.activeCampusId)) return new Response("Receipt not found", { status: 404 });
   const denied = await requireCampusAccess(
     auth,
     String(payment.campus_id),

@@ -10,10 +10,13 @@ const csv = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`
 export async function GET(request: Request) {
   const auth = await authorize("examinations.view");
   if (!auth) return Response.json({ error: "You do not have permission to view examination analysis." }, { status: 403 });
-  const campusId = auth.activeCampusId ?? auth.campuses[0]?.id;
-  if (!campusId) return Response.json({ error: "Select an active campus." }, { status: 400 });
-  const denied = await requireCampusAccess(auth, campusId, "examinations.performance.view");
-  if (denied) return denied;
+  const campusId = auth.activeCampusId || "";
+  const visibleCampusIds = campusId ? [campusId] : [...auth.allowedCampusIds];
+  const campusScope = JSON.stringify(visibleCampusIds);
+  if (campusId) {
+    const denied = await requireCampusAccess(auth, campusId, "examinations.performance.view");
+    if (denied) return denied;
+  }
 
   const url = new URL(request.url);
   const academicYearId = clean(url.searchParams.get("academicYearId"));
@@ -25,22 +28,22 @@ export async function GET(request: Request) {
   const personal=teachingOnly(auth);
   const filters = [academicYearId, termId, classId, sectionId, subjectId,...(personal?[auth.linkedStaffId||"__unlinked_staff__"]:[])];
   const where = `
-    a.organization_id=?1 AND a.campus_id=?2
+    a.organization_id=?1 AND a.campus_id IN (SELECT value FROM json_each(?2))
     AND a.status IN ('marks_entered','submitted','approved','published')
     AND (?3='' OR a.academic_year_id=?3)
     AND (?4='' OR a.term_id=?4)
     AND (?5='' OR a.class_id=?5)
     AND (?6='' OR a.section_id=?6)
     AND (?7='' OR a.subject_id=?7) ${personal?' AND '+teachingPredicate('a','?8'):''}`;
-  const bind = (statement: D1PreparedStatement) => statement.bind(auth.organizationId, campusId, ...filters);
+  const bind = (statement: D1PreparedStatement) => statement.bind(auth.organizationId, campusScope, ...filters);
 
   const [options, summary, subjects, classes, grades, students] = await Promise.all([
     env.DB.batch([
       env.DB.prepare("SELECT id,name,is_current FROM academic_years WHERE organization_id=?1 ORDER BY starts_on DESC").bind(auth.organizationId),
       env.DB.prepare("SELECT id,name,academic_year_id FROM academic_terms WHERE organization_id=?1 ORDER BY starts_on DESC").bind(auth.organizationId),
-      env.DB.prepare("SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.academic_year_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.campus_id=?2 ORDER BY g.sort_order,cl.sort_order,cl.name").bind(auth.organizationId, campusId),
-      env.DB.prepare("SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.campus_id=?2 ORDER BY g.sort_order,cl.sort_order,se.name").bind(auth.organizationId, campusId),
-      env.DB.prepare("SELECT id,name,code FROM subjects WHERE organization_id=?1 ORDER BY name").bind(auth.organizationId),
+      env.DB.prepare("SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.academic_year_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND (cl.campus_id IS NULL OR cl.campus_id IN (SELECT value FROM json_each(?2))) ORDER BY g.sort_order,cl.sort_order,cl.name").bind(auth.organizationId, campusScope),
+      env.DB.prepare("SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.campus_id IN (SELECT value FROM json_each(?2)) ORDER BY g.sort_order,cl.sort_order,se.name").bind(auth.organizationId, campusScope),
+      env.DB.prepare("SELECT id,name,code FROM subjects WHERE organization_id=?1 AND (campus_id IS NULL OR campus_id IN (SELECT value FROM json_each(?2))) ORDER BY name").bind(auth.organizationId, campusScope),
     ]),
     bind(env.DB.prepare(`
       SELECT count(DISTINCT a.id) assessment_count,count(DISTINCT m.student_id) student_count,

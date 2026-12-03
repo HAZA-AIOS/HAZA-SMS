@@ -13,6 +13,7 @@ export async function GET() {
   const auth = await authorize("staff_leave.view");
   if (!auth)
     return Response.json({ error: "Permission denied." }, { status: 403 });
+  const campus = auth.activeCampusId ?? (auth.organizationWide ? null : "__no_campus__");
   const [types, requests, balances, staff, years] = await Promise.all([
     env.DB.prepare(
       "SELECT * FROM leave_types WHERE organization_id=?1 AND status='active' ORDER BY name",
@@ -20,19 +21,19 @@ export async function GET() {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      `SELECT r.*,s.employee_number,s.first_name,s.last_name,t.name leave_type_name,t.code leave_type_code,c.name campus_name FROM staff_leave_requests r JOIN staff s ON s.id=r.staff_id JOIN leave_types t ON t.id=r.leave_type_id JOIN campuses c ON c.id=r.campus_id WHERE r.organization_id=?1 AND (?2='' OR r.staff_id=?2) ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 100`,
+      `SELECT r.*,s.employee_number,s.first_name,s.last_name,t.name leave_type_name,t.code leave_type_code,c.name campus_name FROM staff_leave_requests r JOIN staff s ON s.id=r.staff_id JOIN leave_types t ON t.id=r.leave_type_id JOIN campuses c ON c.id=r.campus_id WHERE r.organization_id=?1 AND (?2='' OR r.staff_id=?2) AND (?3 IS NULL OR r.campus_id=?3) ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 100`,
     )
-      .bind(auth.organizationId, auth.linkedStaffId || "")
+      .bind(auth.organizationId, auth.linkedStaffId || "", campus)
       .all(),
     env.DB.prepare(
-      `SELECT b.*,s.employee_number,s.first_name,s.last_name,t.name leave_type_name,t.code leave_type_code,(b.allocated_days+b.carried_forward_days-b.used_days) remaining_days FROM staff_leave_balances b JOIN staff s ON s.id=b.staff_id JOIN leave_types t ON t.id=b.leave_type_id WHERE b.organization_id=?1 AND (?2='' OR b.staff_id=?2) ORDER BY s.first_name,t.name`,
+      `SELECT b.*,s.employee_number,s.first_name,s.last_name,t.name leave_type_name,t.code leave_type_code,(b.allocated_days+b.carried_forward_days-b.used_days) remaining_days FROM staff_leave_balances b JOIN staff s ON s.id=b.staff_id JOIN leave_types t ON t.id=b.leave_type_id WHERE b.organization_id=?1 AND (?2='' OR b.staff_id=?2) AND (?3 IS NULL OR s.campus_id=?3) ORDER BY s.first_name,t.name`,
     )
-      .bind(auth.organizationId, auth.linkedStaffId || "")
+      .bind(auth.organizationId, auth.linkedStaffId || "", campus)
       .all(),
     env.DB.prepare(
-      "SELECT id,employee_number,first_name,last_name,campus_id FROM staff WHERE organization_id=?1 AND status='active' AND (?2='' OR id=?2) ORDER BY first_name,last_name",
+      "SELECT id,employee_number,first_name,last_name,campus_id FROM staff WHERE organization_id=?1 AND status='active' AND (?2='' OR id=?2) AND (?3 IS NULL OR campus_id=?3) ORDER BY first_name,last_name",
     )
-      .bind(auth.organizationId, auth.linkedStaffId || "")
+      .bind(auth.organizationId, auth.linkedStaffId || "", campus)
       .all(),
     env.DB.prepare(
       "SELECT id,name,is_current FROM academic_years WHERE organization_id=?1 AND status!='archived' ORDER BY starts_on DESC",

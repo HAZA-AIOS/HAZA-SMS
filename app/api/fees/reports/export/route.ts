@@ -24,13 +24,13 @@ export async function GET(request: Request) {
       { error: "You do not have permission to export financial reports." },
       { status: 403 },
     );
-  const campusId = auth.activeCampusId ?? auth.campuses[0]?.id;
-  if (!campusId)
+  const campusId = auth.activeCampusId;
+  if (!campusId && (!auth.organizationWide || !auth.campuses.length))
     return Response.json(
       { error: "Select an active campus." },
       { status: 400 },
     );
-  const denied = await requireCampusAccess(auth, campusId, "finance.export");
+  const denied = campusId && await requireCampusAccess(auth, campusId, "finance.export");
   if (denied) return denied;
   const url = new URL(request.url),
     today = new Date().toISOString().slice(0, 10),
@@ -50,24 +50,24 @@ export async function GET(request: Request) {
     env.DB.prepare(
       // `campuses` has no address column in the deployed schema. Selecting it
       // makes the entire export query reject with a D1 error before rendering.
-      "SELECT name FROM campuses WHERE id=?1 AND organization_id=?2",
+      "SELECT CASE WHEN ?1 IS NULL THEN 'All campuses' ELSE (SELECT name FROM campuses WHERE id=?1 AND organization_id=?2) END name",
     )
       .bind(campusId, auth.organizationId)
       .first<Record<string, unknown>>(),
     env.DB.prepare(
-      "SELECT p.payment_date date,'Fee receipt' type,p.receipt_number reference,s.first_name||' '||coalesce(s.last_name,'') party,a.name account,p.payment_method method,p.amount inflow,0 outflow,p.status FROM fee_payments p JOIN students s ON s.id=p.student_id LEFT JOIN financial_accounts a ON a.id=p.financial_account_id WHERE p.organization_id=?1 AND p.campus_id=?2 AND p.status='posted' AND p.payment_date BETWEEN ?3 AND ?4 ORDER BY p.payment_date",
+      "SELECT p.payment_date date,'Fee receipt' type,p.receipt_number reference,s.first_name||' '||coalesce(s.last_name,'') party,a.name account,p.payment_method method,p.amount inflow,0 outflow,p.status FROM fee_payments p JOIN students s ON s.id=p.student_id LEFT JOIN financial_accounts a ON a.id=p.financial_account_id WHERE p.organization_id=?1 AND (?2 IS NULL AND p.campus_id IN (SELECT value FROM json_each(?5)) OR p.campus_id=?2) AND p.status='posted' AND p.payment_date BETWEEN ?3 AND ?4 ORDER BY p.payment_date",
     )
-      .bind(auth.organizationId, campusId, from, to)
+      .bind(auth.organizationId, campusId, from, to, JSON.stringify(auth.campuses.map(c=>c.id)))
       .all<Record<string, unknown>>(),
     env.DB.prepare(
-      "SELECT e.expense_date date,'Expense' type,coalesce(e.reference_number,'') reference,e.payee party,a.name account,e.payment_method method,0 inflow,e.amount outflow,e.status FROM expenses e LEFT JOIN financial_accounts a ON a.id=e.financial_account_id WHERE e.organization_id=?1 AND e.campus_id=?2 AND e.status='posted' AND e.expense_date BETWEEN ?3 AND ?4 ORDER BY e.expense_date",
+      "SELECT e.expense_date date,'Expense' type,coalesce(e.reference_number,'') reference,e.payee party,a.name account,e.payment_method method,0 inflow,e.amount outflow,e.status FROM expenses e LEFT JOIN financial_accounts a ON a.id=e.financial_account_id WHERE e.organization_id=?1 AND (?2 IS NULL AND e.campus_id IN (SELECT value FROM json_each(?5)) OR e.campus_id=?2) AND e.status='posted' AND e.expense_date BETWEEN ?3 AND ?4 ORDER BY e.expense_date",
     )
-      .bind(auth.organizationId, campusId, from, to)
+      .bind(auth.organizationId, campusId, from, to, JSON.stringify(auth.campuses.map(c=>c.id)))
       .all<Record<string, unknown>>(),
     env.DB.prepare(
-      "SELECT i.income_date date,'Other income' type,coalesce(i.reference_number,'') reference,i.received_from party,a.name account,i.payment_method method,i.amount inflow,0 outflow,i.status FROM income_entries i LEFT JOIN financial_accounts a ON a.id=i.financial_account_id WHERE i.organization_id=?1 AND i.campus_id=?2 AND i.status='posted' AND i.income_date BETWEEN ?3 AND ?4 ORDER BY i.income_date",
+      "SELECT i.income_date date,'Other income' type,coalesce(i.reference_number,'') reference,i.received_from party,a.name account,i.payment_method method,i.amount inflow,0 outflow,i.status FROM income_entries i LEFT JOIN financial_accounts a ON a.id=i.financial_account_id WHERE i.organization_id=?1 AND (?2 IS NULL AND i.campus_id IN (SELECT value FROM json_each(?5)) OR i.campus_id=?2) AND i.status='posted' AND i.income_date BETWEEN ?3 AND ?4 ORDER BY i.income_date",
     )
-      .bind(auth.organizationId, campusId, from, to)
+      .bind(auth.organizationId, campusId, from, to, JSON.stringify(auth.campuses.map(c=>c.id)))
       .all<Record<string, unknown>>(),
   ]);
   const rows = [

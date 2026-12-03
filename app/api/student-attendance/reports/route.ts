@@ -16,8 +16,9 @@ async function linkedStudentIds(auth:NonNullable<Awaited<ReturnType<typeof autho
 
 export async function GET(request:Request){
   const auth=await authorize("student_attendance.report");if(!auth)return Response.json({error:"You do not have permission to view attendance reports."},{status:403});
-  const url=new URL(request.url),now=new Date(),monthStart=`${now.toISOString().slice(0,7)}-01`,from=clean(url.searchParams.get("from"),10)||monthStart,to=clean(url.searchParams.get("to"),10)||now.toISOString().slice(0,10),campusId=clean(url.searchParams.get("campusId"))||auth.activeCampusId||"",classId=clean(url.searchParams.get("classId")),sectionId=clean(url.searchParams.get("sectionId"));
+  const url=new URL(request.url),now=new Date(),monthStart=`${now.toISOString().slice(0,7)}-01`,from=clean(url.searchParams.get("from"),10)||monthStart,to=clean(url.searchParams.get("to"),10)||now.toISOString().slice(0,10),campusId=auth.activeCampusId||clean(url.searchParams.get("campusId"))||"",classId=clean(url.searchParams.get("classId")),sectionId=clean(url.searchParams.get("sectionId"));
   if(!datePattern.test(from)||!datePattern.test(to)||from>to)return Response.json({error:"Select a valid report period."},{status:400});
+  if(auth.activeCampusId&&url.searchParams.get("campusId")&&url.searchParams.get("campusId")!==auth.activeCampusId)return Response.json({error:"Choose a campus inside the current dashboard scope."},{status:403});
   if(campusId){const denied=await requireCampusAccess(auth,campusId,"student.attendance.report");if(denied)return denied;}
   const linked=await linkedStudentIds(auth),linkedIds=linked?[...linked]:[],studentFilter=linked?linkedIds.length?` AND r.student_id IN (${linkedIds.map((_,index)=>`?${index+7}`).join(",")})`:" AND 1=0":"";
   const bindings=[auth.organizationId,from,to,campusId,classId,sectionId,...linkedIds];

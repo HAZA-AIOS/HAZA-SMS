@@ -14,6 +14,7 @@ import BiometricSecurityPanel from "./BiometricSecurityPanel";
 import "./biometrics.css";
 
 type Staff = {
+  campus_id: string;
   id: string;
   employee_number: string;
   first_name: string;
@@ -30,6 +31,7 @@ type Template = {
   consent_recorded_at: number;
 };
 type Device = {
+  campus_id: string;
   id: string;
   current_browser: number;
   name: string;
@@ -73,6 +75,8 @@ type Settings = {
   match_threshold: number;
 };
 type Data = {
+  collective?: boolean;
+  canViewAll?: boolean;
   campus: { id: string; name: string };
   campuses: Array<{ id: string; name: string; is_main: number }>;
   staff: Staff[];
@@ -128,7 +132,9 @@ export default function BiometricsPanel() {
   const [deviceIdentifier, setDeviceIdentifier] = useState("");
   const [campusId, setCampusId] = useState("");
 
+  const reloadVersion = useRef(0);
   async function reload(selectedCampus = campusId, identifier = deviceIdentifier) {
+    const version=++reloadVersion.current;
     const query = selectedCampus
       ? `?campusId=${encodeURIComponent(selectedCampus)}`
       : "";
@@ -137,8 +143,10 @@ export default function BiometricsPanel() {
       headers: { "x-biometric-device": identifier },
     });
     const result = await response.json();
+    if(version!==reloadVersion.current)return;
     if (response.ok) {
       setData(result);
+      if(result.collective)setTab(current=>["students","devices","enroll","audit"].includes(current)?current:"audit");
       setCampusId(result.campus.id);
     } else setMessage(result.error || "Unable to load biometric pilot.");
   }
@@ -449,6 +457,10 @@ export default function BiometricsPanel() {
           <select
             value={campusId}
             onChange={(event) => {
+              stream.current?.getTracks().forEach(track=>track.stop());
+              setChallenge(null);
+              setEnrollmentQr(null);
+              setData(null);
               setCampusId(event.target.value);
               setSamples([]);
               setScanSamples([]);
@@ -457,6 +469,7 @@ export default function BiometricsPanel() {
               void reload(event.target.value);
             }}
           >
+            {data?.canViewAll && <option value="">All campuses</option>}
             {data?.campuses.map((campus) => (
               <option key={campus.id} value={campus.id}>
                 {campus.name}
@@ -466,8 +479,7 @@ export default function BiometricsPanel() {
           </select>
         </label>
         <span>
-          Device scans are always restricted to the campus where that device is
-          authorized.
+          {data?.collective ? "Choose a working campus to enroll, scan or change device settings." : "Scans use the campus assigned to the device."}
         </span>
       </div>
       <section className="biometric-stats" hidden={data?.personal}>
@@ -497,20 +509,20 @@ export default function BiometricsPanel() {
         </article>
         <article>
           <span>🛡️</span>
-          <b>{Math.round((data?.settings.match_threshold || 0.52) * 100)}%</b>
-          <small>MATCH DISTANCE LIMIT</small>
+          <b>{data?.collective ? data.reports.length : Math.round((data?.settings.match_threshold || 0.52) * 100)+"%"}</b>
+          <small>{data?.collective ? "CAMPUSES" : "MATCH DISTANCE LIMIT"}</small>
         </article>
       </section>
       <nav className="config-tabs biometric-tabs" hidden={data?.personal}>
         {[
           ["scan", "📷 Staff scan"],
-          ["enroll", "👤 Staff enrollment"],
+          ["enroll", data?.collective ? "Staff roster" : "👤 Staff enrollment"],
           ["students", "🎓 Student attendance"],
           ["devices", "📱 Devices & privacy"],
           ["settings", "⏱ Shifts & controls"],
           ["security", "🛡️ Security controls"],
-          ["audit", "📊 Multi-campus report"],
-        ].map(([key, label]) => (
+          ["audit", "📊 Attendance report"],
+        ].filter(([key])=>!data?.collective || ["students","devices","enroll","audit"].includes(key)).map(([key, label]) => (
           <button
             key={key}
             className={tab === key ? "active" : ""}
@@ -525,7 +537,10 @@ export default function BiometricsPanel() {
           {message}
         </p>
       )}
-      {(tab === "scan" || tab === "enroll") && (
+      {tab === "enroll" && data?.collective && <SearchFirstList label="staff" live><section className="config-card biometric-register"><h2>Staff roster</h2>
+        {data.staff.map(person=><article key={person.id}><strong>{person.first_name} {person.last_name}</strong><small>{person.employee_number} · {data.campuses.find(c=>c.id===person.campus_id)?.name}</small></article>)}
+      </section></SearchFirstList>}
+      {data && !data.collective && (tab === "scan" || tab === "enroll") && (
         <section className="biometric-camera-layout">
           <div className="config-card biometric-camera">
             <video
@@ -627,9 +642,9 @@ export default function BiometricsPanel() {
           )}
         </section>
       )}
-      {tab === "students" && <StudentBiometricsPanel campusId={campusId} />}
-      {tab === "security" && <BiometricSecurityPanel campusId={campusId} canManageDevices={data?.canManageDevices === true} />}
-      {tab === "devices" && (
+      {tab === "students" && data && <StudentBiometricsPanel key={campusId} campusId={campusId} />}
+      {tab === "security" && data && !data.collective && <BiometricSecurityPanel campusId={campusId} canManageDevices={data?.canManageDevices === true} />}
+      {tab === "devices" && data && (
         <section className="biometric-management-grid">
           {data?.canManageDevices ? <><form className="config-card biometric-action-card" style={{gridColumn:'1 / -1'}} onSubmit={async(event)=>{
             event.preventDefault();setBusy(true);setEnrollmentQr(null);
@@ -654,7 +669,7 @@ export default function BiometricsPanel() {
             <button className="primary" disabled={busy}>
               Authorize this browser
             </button>
-          </form></> : <p>Only an administrator for this campus can approve or revoke attendance devices.</p>}
+          </form></> : !data.collective && <p>Only an administrator for this campus can approve or revoke attendance devices.</p>}
           <SearchFirstList label="records"><div className="config-card biometric-register">
             <h2>Campus devices</h2>
             {data?.devices.map((device) => (
@@ -662,7 +677,7 @@ export default function BiometricsPanel() {
                 <div>
                   <strong>{device.name}</strong>
                   <small>
-                    {device.status} ·{" "}
+                    {data.collective && data.campuses.find(c=>c.id===device.campus_id)?.name+" · "}{device.status} ·{" "}
                     {device.last_seen_at
                       ? `last used ${new Date(device.last_seen_at).toLocaleString()}`
                       : "not used yet"}
@@ -696,7 +711,7 @@ export default function BiometricsPanel() {
                     ).toLocaleDateString()}
                   </small>
                 </div>
-                <button
+                {data.canManage && <button
                   disabled={busy}
                   onClick={() =>
                     void changeStatus(
@@ -707,13 +722,13 @@ export default function BiometricsPanel() {
                   }
                 >
                   {template.status === "active" ? "Revoke" : "Restore"}
-                </button>
+                </button>}
               </article>
             ))}
           </div></SearchFirstList>
         </section>
       )}
-      {tab === "settings" && (
+      {tab === "settings" && data && !data.collective && (
         <section className="biometric-settings-grid">
           {data?.canManageDevices && <GeofenceSettings campusId={campusId}/>}
           <form
@@ -880,7 +895,7 @@ export default function BiometricsPanel() {
             ))}
           </section>
           <SearchFirstList label="records"><section className="config-card biometric-register">
-            <h2>Cross-campus recognition audit</h2>
+            <h2>Recognition audit</h2>
             {data?.events.length ? (
               data.events.map((event) => (
                 <article key={event.id}>

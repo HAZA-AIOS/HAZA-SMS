@@ -55,3 +55,16 @@ export async function openCampusCommunicationCredential(secret:string,context:Cr
   const plaintext=await crypto.subtle.decrypt({name:"AES-GCM",iv:decode(record.nonce),additionalData:additionalData(context)},await credentialKey(secret),decode(record.ciphertext));
   return new TextDecoder().decode(plaintext);
 }
+
+// For person-linked accounts the school record determines the campus. Administrative
+// email accounts use campus memberships or genuinely organization-wide roles.
+export const recipientCampusMembership = (campusParameter:string) => `(
+ ${campusParameter} IS NULL OR EXISTS(SELECT 1 FROM managed_accounts ma
+   LEFT JOIN students s ON s.id=ma.student_id AND s.organization_id=ma.organization_id
+   LEFT JOIN staff st ON st.id=ma.staff_id AND st.organization_id=ma.organization_id
+   WHERE ma.organization_id=om.organization_id AND ma.user_id=u.id AND
+   (s.home_campus_id=${campusParameter} OR st.campus_id=${campusParameter} OR EXISTS(SELECT 1 FROM student_guardians sg JOIN students child ON child.id=sg.student_id
+    WHERE sg.guardian_id=ma.guardian_id AND child.organization_id=om.organization_id AND child.home_campus_id=${campusParameter})))
+ OR (NOT EXISTS(SELECT 1 FROM managed_accounts ma WHERE ma.organization_id=om.organization_id AND ma.user_id=u.id AND (ma.staff_id IS NOT NULL OR ma.student_id IS NOT NULL OR ma.guardian_id IS NOT NULL))
+   AND (EXISTS(SELECT 1 FROM campus_memberships cm WHERE cm.membership_id=om.id AND cm.campus_id=${campusParameter})
+   OR EXISTS(SELECT 1 FROM membership_roles mr JOIN roles r ON r.id=mr.role_id WHERE mr.membership_id=om.id AND (mr.campus_id=${campusParameter} OR (mr.campus_id IS NULL AND r.scope='organization'))))))`;
