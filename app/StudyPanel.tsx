@@ -48,7 +48,9 @@ function Catalog({options:o,child}:{options:Options;child:string}) {
   },[browse,q,offset,child,rev,course,chapter,level]);
   async function save(path:string,init:RequestInit) {
     setBusy(true);
-    try{const r=await fetch(path,init);const b=await r.json();if(!r.ok)throw Error(b.error||"Unable to save.");
+    try{const r=await fetch(path,init);const text=await r.text();let b:{error?:string}={};
+      try{b=JSON.parse(text);}catch{throw Error(r.status===413?"The upload is too large. Choose files of up to 25 MB each.":"The server could not accept this upload. Please try again.");}
+      if(!r.ok)throw Error(b.error||"Unable to save.");
       setMessage(path.endsWith("assign")?"Worksheet assigned. Open Assigned work to track each student.":"Worksheet added to the private library.");
       setPopup(null);setBrowse(true);setOffset(0);setRev(i=>i+1);
     }finally{setBusy(false);}
@@ -82,5 +84,5 @@ function Catalog({options:o,child}:{options:Options;child:string}) {
     {(offset>0||data.hasMore)&&<div className="study-pages"><button disabled={!offset} onClick={()=>setOffset(n=>n-25)}>Previous</button><span>Page {Math.floor(offset/25)+1}</span><button disabled={!data.hasMore} onClick={()=>setOffset(n=>n+25)}>Next</button></div>}</>}
     {popup&&<StudyDialog title={popup.type==="upload"?"Add worksheet":popup.type==="assign"?"Assign worksheet":popup.sheet.title} busy={busy} onClose={()=>setPopup(null)}>
     {popup.type==="upload"?<StudyUploadForm options={o} save={save} busy={busy}/>:popup.type==="assign"?<StudyAssignForm worksheet={popup.sheet} options={o} save={save} busy={busy}/>:<>
-    <p>{popup.sheet.course} · {popup.sheet.chapter} · {popup.sheet.skill}</p><object className="study-preview" data={fileUrl(popup.sheet,child,{preview:"1"})} type="application/pdf" aria-label="Worksheet PDF preview"><p>Download the PDF to preview it on this device.</p></object><div className="study-actions"><a href={fileUrl(popup.sheet,child)}>Download worksheet</a>{o.canAssign&&popup.sheet.audience==="students"&&<button onClick={()=>setPopup({type:"assign",sheet:popup.sheet})}>Assign worksheet</button>}</div></>}</StudyDialog>}</>;
+    <p>{popup.sheet.course} · {popup.sheet.chapter} · {popup.sheet.skill}</p><object className="study-preview" data={fileUrl(popup.sheet,child,{preview:"1"})} aria-label="Worksheet file preview"><p>Download the file to open it in its application.</p></object><div className="study-actions"><a href={fileUrl(popup.sheet,child)}>Download worksheet</a>{o.canAssign&&popup.sheet.audience==="students"&&<button onClick={()=>setPopup({type:"assign",sheet:popup.sheet})}>Assign worksheet</button>}</div></>}</StudyDialog>}</>;
 }

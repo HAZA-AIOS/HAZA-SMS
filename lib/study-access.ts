@@ -69,7 +69,8 @@ export function fileResponse(body:BodyInit,type:string,name:string,preview=false
   const encoded=encodeURIComponent(name.replace(/[\r\n]/g,"")).replace(/'/g,"%27");
   return new Response(body,{headers:{"content-type":type,"content-disposition":(preview?"inline":"attachment")+"; filename*=UTF-8''"+encoded,"cache-control":"private, no-store","x-content-type-options":"nosniff","content-security-policy":"sandbox"}});
 }
-export async function checkFile(file:FormDataEntryValue|null, images=false) {
+export async function checkFile(file:FormDataEntryValue|null, images:false|true|"any"=false) {
+  if(images==="any")return file instanceof File&&file.size>0&&file.size<=25*1024*1024?file:null;
   if (!(file instanceof File) || file.size<5 || file.size>10*1024*1024) return null;
   const data=new Uint8Array(await file.slice(0,8).arrayBuffer());
   if (file.type==="application/pdf" && String.fromCharCode(...data.slice(0,5))==="%PDF-") return file;

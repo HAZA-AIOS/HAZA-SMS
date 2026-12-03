@@ -1,3 +1,4 @@
+import {studyFileInfo} from "../../../../lib/study-file-info";
 import {env} from "cloudflare:workers";
 import {actor,childFor,staff,learnerCourses,fileResponse,error} from "../../../../lib/study-access";
 import {findSheet,visibleSheet} from "../../../../lib/study-worksheets";
@@ -22,5 +23,7 @@ export async function GET(request:Request) {
   }
   const path=key?sheet.answer_key:sheet.file_key;
   const obj=path?await env.BUCKET.get(path):null;
-  return obj?fileResponse(obj.body as unknown as ReadableStream,"application/pdf",name,preview):error("File unavailable.",404);
+  if(!obj)return error("File unavailable.",404);
+  const info=studyFileInfo(path!,sheet.title+(key?" - teacher key":""),obj.httpMetadata?.contentType);
+  return fileResponse(obj.body as unknown as ReadableStream,info.type,info.name,preview&&info.preview);
 }

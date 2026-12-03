@@ -82,6 +82,7 @@ export function StudyUploadForm({options, save, busy = false}: FormProps) {
     const data = new FormData(event.currentTarget);
     if (!(data.get('key') as File | null)?.size) data.delete('key');
     void run(async () => {
+      for(const field of ["file","key"]){const file=data.get(field);if(file instanceof File&&file.size>25*1024*1024)throw Error("Choose files of up to 25 MB each.");}
       const campus = options.campuses.find(c => c.id === data.get('campusId'))?.name || 'all campuses';
       const readers = audience === 'teachers' ? 'teachers' : 'teachers and students';
       if (await confirm(`Make “${data.get('title')}” available to ${readers} in ${campus}?`, {title: 'Add worksheet', confirmLabel: 'Add worksheet'})) {
@@ -117,12 +118,12 @@ export function StudyUploadForm({options, save, busy = false}: FormProps) {
         <option value="students">Teachers and students</option><option value="teachers">Teachers only</option>
       </select></label>
       <label>Number of pages<input name="pageCount" type="number" min={1} max={1000} step={1} required/></label>
-      <label className="study-span">{audience === 'teachers' ? 'Teacher material (PDF)' : 'Student worksheet (PDF)'}
-        <input name="file" type="file" accept="application/pdf,.pdf" required/>
-        <small className="study-hint">PDF, up to 10 MB per file.</small>
+      <label className="study-span">{audience === 'teachers' ? 'Teacher material' : 'Student worksheet'}
+        <input name="file" type="file" required/>
+        <small className="study-hint">Any file type, including PDF, images, Word, PowerPoint and Excel. Up to 25 MB per file.</small>
       </label>
-      {audience === 'students' && <label className="study-span">Teacher answer key (optional PDF)
-        <input name="key" type="file" accept="application/pdf,.pdf"/>
+      {audience === 'students' && <label className="study-span">Teacher answer key (optional file)
+        <input name="key" type="file"/>
       </label>}
     </fieldset>
     {error && <p role="alert" className="study-message">{error}</p>}

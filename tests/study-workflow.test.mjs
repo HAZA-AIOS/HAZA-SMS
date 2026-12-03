@@ -318,3 +318,22 @@ test("catalog opens on an empty search and paginates, filters and strips teacher
     denied(await file(t,mine.worksheets[0].id,{key:"1"}));
   } finally {t.sql.close();}
 });
+
+test("Study accepts large images and office or arbitrary files and preserves download formats",async()=>{
+  const t=fixture();
+  try{
+    t.act("manager");
+    for(const [name,type] of [["photo.png","image/png"],["notes.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document"],["slides.pptx","application/vnd.openxmlformats-officedocument.presentationml.presentation"],["table.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],["archive.zip","application/zip"]]){
+      const uploaded=new File([new Uint8Array(2*1024*1024)],name,{type});
+      const result=await json(await t.route("").POST(multipart("/api/study",{...material(),file:uploaded})));
+      const response=await successful(await file(t,result.id));
+      assert.equal((await response.arrayBuffer()).byteLength,uploaded.size);
+      assert.ok(response.headers.get("content-disposition").endsWith(name.slice(name.lastIndexOf("."))));
+      const packed=await successful(await t.route("pack").GET(new Request(site+"/api/study/pack?id="+result.id)));
+      const names=Object.keys(zip.unzipSync(new Uint8Array(await packed.arrayBuffer())));
+      assert.ok(names[0].endsWith(name.slice(name.lastIndexOf("."))));
+    }
+    const tooLarge=new File([new Uint8Array(25*1024*1024+1)],"large.pdf",{type:"application/pdf"});
+    assert.equal((await t.route("").POST(multipart("/api/study",{...material(),file:tooLarge}))).status,400);
+  }finally{t.sql.close();}
+});
