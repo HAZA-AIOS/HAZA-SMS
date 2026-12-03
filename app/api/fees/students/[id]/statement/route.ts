@@ -38,6 +38,7 @@ export async function GET(
   ).bind(id, auth.organizationId, campusId).first<Record<string, unknown>>();
   if (!student) return new Response("Student fee account not found", { status: 404 });
   const identity=await loadReportIdentity(env.DB,auth.organizationId,campusId);
+  if(new URL(request.url).searchParams.get("header")==="plain")identity.logo="";
   const money=(value:unknown)=>esc(reportMoney(value,identity.currency));
   const [invoices, payments, historical] = await Promise.all([
     env.DB.prepare("SELECT invoice_number,billing_month,issued_on,due_on,total_amount,discount_amount,late_fee,paid_amount,balance_amount,status FROM fee_invoices WHERE student_id=?1 AND organization_id=?2 AND campus_id=?3 AND status!='void' ORDER BY issued_on,created_at").bind(id, auth.organizationId, campusId).all<Record<string, unknown>>(),

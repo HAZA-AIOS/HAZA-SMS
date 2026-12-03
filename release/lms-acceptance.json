@@ -3,8 +3,8 @@
   "status": "pending-school-acceptance",
   "reviewDate": "2026-11-03",
   "baselineSiteVersion": 265,
-  "migrationCount": 112,
-  "migrationRange": "0000-0111",
+  "migrationCount": 113,
+  "migrationRange": "0000-0112",
   "scope": "LMS increments through Sprint 23; historical core certification remains scoped to its 2026-09-29 baseline.",
   "pendingChecks": [
     "School teacher, student and linked-parent accounts: complete and sign off a representative learning journey.",

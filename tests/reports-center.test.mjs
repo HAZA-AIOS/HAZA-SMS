@@ -32,14 +32,18 @@ test("report catalog covers live school operations", async () => {
   const route = await read("app/api/reports/route.ts");
   const catalog = route.slice(
     route.indexOf("const reports"),
-    route.indexOf("const iso"),
+    route.indexOf("function sourceFor"),
   );
   const keys = [...catalog.matchAll(/key:\s*"([a-z.]+)"/g)].map(
     (match) => match[1],
   );
   const extra = await read("lib/operational-reports.ts");
   keys.push(...[...extra.matchAll(/\{key:"([a-z.]+)",category:/g)].map(m=>m[1]));
-  assert.equal(keys.length, 35);
+  const {load}=await import("./support/assessment-fixture.mjs");
+  for(const [file,exp] of [["financial-statement-reports","financialReports"],["additional-report-registers","additionalRegisters"]]){
+    keys.push(...load(await read("lib/"+file+".ts"))[exp].map(row=>row.key));
+  }
+  assert.equal(keys.length, 67);
   assert.equal(new Set(keys).size, keys.length);
   for (const expected of [
     "admissions.list",

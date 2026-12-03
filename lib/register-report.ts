@@ -1,8 +1,8 @@
-import {renderReport,reportTable,type ReportIdentity} from "./report-layout";
+import {renderReport,reportTable,escapeReportText,type ReportIdentity} from "./report-layout";
 import {reportOrientations} from "./report-identity";
 
 export function registerReport(request:Request,identity:ReportIdentity,title:string,columns:Array<[string,string]>,
-  rows:Record<string,unknown>[],values:Array<[string,string]>,official=false,className=""){
+  rows:Record<string,unknown>[],values:Array<[string,string]>,official=false,className="",note=""){
   const orientation=new URL(request.url).searchParams.get("orientation");
   const wide=orientation==="landscape" || (orientation!=="portrait" && columns.length>=8);
   if(!className && rows.length){
@@ -10,5 +10,5 @@ export function registerReport(request:Request,identity:ReportIdentity,title:str
     if(typeof first==="string" && first!=="—" && rows.every(row=>(row.class_name??row.class)===first))className=first;
   }
   return renderReport({identity,title,values,className,layout:wide?"wide":official?"official":"general",
-    orientationLinks:reportOrientations(request),content:reportTable(columns.map(([,label])=>label),rows.map(r=>columns.map(([key])=>r[key]==="—"?"":r[key])))});
+    orientationLinks:reportOrientations(request),content:(note?"<p>"+escapeReportText(note)+"</p>":"")+reportTable(columns.map(([,label])=>label),rows.map(r=>columns.map(([key])=>r[key]==="—"?"":r[key])))});
 }

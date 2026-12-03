@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import ReportCriteriaFields from "./ReportCriteriaFields";
+import ReportBudgetEditor from "./ReportBudgetEditor";
 import StudentStatementFinder from "./StudentStatementFinder";
 import "./styles/report-finder.css";
 
@@ -20,6 +22,7 @@ type Catalog = {
   reports: Report[];
   campuses: Campus[];
   canExport: boolean;
+  canManageBudget?:boolean;
   defaultCampusId?:string;
   allCampuses:boolean;
 };
@@ -34,8 +37,9 @@ type Result = {
 const today = new Date().toISOString().slice(0, 10);
 const yearStart = `${today.slice(0, 4)}-01-01`;
 
-function queryString(report: Report, campusId: string, from: string, to: string) {
+function queryString(report: Report, campusId: string, from: string, to: string, selections:Record<string,string>) {
   const query = new URLSearchParams({ key: report.key, from, to });
+  for(const [key,value] of Object.entries(selections))if(value)query.set(key,value);
   if (campusId) query.set("campusId", campusId);
   return query;
 }
@@ -59,6 +63,7 @@ export default function ReportsPanel() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
+  const [selections,setSelections]=useState<Record<string,string>>({});
   const [offset,setOffset] = useState(0);
 
   useEffect(() => {
@@ -113,9 +118,24 @@ export default function ReportsPanel() {
   function openReport(report: Report | null) {
     clearPreview();
     if (!report) dialog.current?.close();
+    setSelections({});
     setSelected(report);
   }
 
+  function changeSelection(key:string,value:string){
+    clearPreview();
+    const next={...selections,[key]:value};
+    if(key==="mode"||key==="detail"||key==="basis"){
+      for(const field of Object.keys(next))if(field.startsWith("f.")||["sort","group","amountKey","min","max"].includes(field))delete next[field];
+    }
+    const levels=["f.academic_year","f.stage","f.grade","f.class","f.section"];
+    const level=levels.indexOf(key);
+    if(level>=0){for(const field of levels.slice(level+1))delete next[field];delete next["f.student_record"];delete next["f.admission"];}
+    if(key==="group"||key==="fine"){delete next.sort;delete next.direction;}
+    if(key==="amountKey"||key==="fine"){delete next.min;delete next.max;}
+    if(key==="fine")delete next.amountKey;
+    setSelections(next);
+  }
   async function runReport(start = 0) {
     if (!selected) return;
     clearPreview();
@@ -123,7 +143,7 @@ export default function ReportsPanel() {
     pendingReport.current = controller;
     setBusy(true);
     try {
-      const params = queryString(selected,campusId,from,to);
+      const params = queryString(selected,campusId,from,to,selections);
       params.set("offset",String(start));
       const response = await fetch(`/api/reports?${params}`, {
         cache: "no-store", signal: controller.signal,
@@ -145,7 +165,7 @@ export default function ReportsPanel() {
 
   function exportUrl(format: "csv" | "print") {
     if (!selected) return "#";
-    const query = queryString(selected, campusId, from, to);
+    const query = queryString(selected,campusId,from,to,selections);
     query.set("format", format);
     return `/api/reports?${query}`;
   }
@@ -210,14 +230,16 @@ export default function ReportsPanel() {
             <div className="overflow-y-auto p-4 sm:p-5">
               {["fees.statement","staff.profile"].includes(selected.key) ? <StudentStatementFinder key={selected.key} employee={selected.key==="staff.profile"} canPrint={!!catalog?.canExport} campuses={catalog?.campuses ?? []}
                 allCampuses={!!catalog?.allCampuses} campusId={campusId} onCampus={setCampusId}/> : <>
-              <div className="grid gap-3 rounded-xl border border-slate-700 bg-[#0a0c1d] p-4 md:grid-cols-[1.2fr_1fr_1fr_auto] md:items-end">
-                <label className="text-xs font-semibold text-slate-300">Campus<select value={campusId} onChange={(event) => { clearPreview(); setCampusId(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2.5 text-sm text-white">{catalog?.allCampuses && <option value="">All permitted campuses</option>}{catalog?.campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
-                {!selected.snapshot && <><label className="text-xs font-semibold text-slate-300">From<input type="date" value={from} onChange={(event) => { clearPreview(); setFrom(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2 text-sm text-white" /></label>
-                <label className="text-xs font-semibold text-slate-300">To<input type="date" value={to} onChange={(event) => { clearPreview(); setTo(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2 text-sm text-white" /></label>
-                </>}
-                <button type="button" disabled={busy} onClick={() => runReport()} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? "Running…" : "Run report"}</button>
+              <div className="report-criteria">
+                <label className="report-control">Campus<select value={campusId} onChange={e=>{clearPreview();setCampusId(e.target.value);setSelections({});}}>{catalog?.allCampuses&&<option value="">All permitted campuses</option>}{catalog?.campuses.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+                <ReportCriteriaFields key={selected.key} reportKey={selected.key} snapshot={!!selected.snapshot} today={today}
+                  query={queryString(selected,campusId,from,to,selections).toString()} values={selections} change={changeSelection}
+                  from={from} to={to} onFrom={v=>{clearPreview();setFrom(v);}} onTo={v=>{clearPreview();setTo(v);}}/>
+                <div className="report-run">
+                <button type="button" disabled={busy} onClick={() => runReport()} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? "Running…" : "Run report"}</button></div>
               </div>
 
+              {selected.key==="financial.budget" && catalog?.canManageBudget && <ReportBudgetEditor campusId={campusId} month={selections.month||today.slice(0,7)} onSaved={clearPreview}/>}
               {message ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">{message}</p> : null}
               {!result && !busy ? <div className="mt-4 rounded-xl border border-dashed border-slate-700 p-10 text-center"><p className="text-3xl">📑</p><h3 className="mt-2 font-bold text-white">Choose filters and run the report</h3><p className="mt-1 text-sm text-slate-400">Only records allowed by your role and campus scope will be included.</p></div> : null}
               {result ? (

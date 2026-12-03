@@ -2795,6 +2795,21 @@ export const financialAccounts = sqliteTable(
   ],
 );
 
+export const financeReportBudgets = sqliteTable("finance_report_budgets", {
+  organizationId: text("organization_id").notNull().references(() => organizations.id, {onDelete:"cascade"}),
+  campusId: text("campus_id").notNull().references(() => campuses.id, {onDelete:"cascade"}),
+  budgetMonth: text("budget_month").notNull(),
+  headKey: text("head_key").notNull(),
+  amount: real("amount").notNull(),
+  updatedBy: text("updated_by").notNull().references(() => users.id, {onDelete:"restrict"}),
+  updatedAt: ts.updatedAt,
+}, t => [
+  primaryKey({columns:[t.organizationId,t.campusId,t.budgetMonth,t.headKey]}),
+  check("valid_budget_month",sql`length(${t.budgetMonth})=7 AND ${t.budgetMonth} GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]' AND substr(${t.budgetMonth},6,2) BETWEEN '01' AND '12'`),
+  check("valid_budget_head",sql`length(${t.headKey})>0`),
+  check("valid_budget_amount",sql`typeof(${t.amount}) IN ('integer','real') AND ${t.amount}>=0`),
+]);
+
 export const financePartners = sqliteTable("finance_partners", {
   id: text("id").primaryKey(),
   organizationId: text("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
