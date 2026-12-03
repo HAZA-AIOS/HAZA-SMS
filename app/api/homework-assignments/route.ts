@@ -59,7 +59,7 @@ async function targetAllowed(
 
 async function ownedAssignment(auth: AuthzContext, id: string) {
   const row = await env.DB.prepare(
-    "SELECT id,campus_id,academic_year_id,class_id,section_id,subject_id,created_by FROM assignments WHERE id=?1 AND organization_id=?2",
+    "SELECT id,campus_id,academic_year_id,class_id,section_id,subject_id,created_by,activity_type FROM assignments WHERE id=?1 AND organization_id=?2",
   )
     .bind(id, auth.organizationId)
     .first<{
@@ -69,6 +69,7 @@ async function ownedAssignment(auth: AuthzContext, id: string) {
       class_id: string;
       section_id: string | null;
       subject_id: string;
+      activity_type: string;
       created_by: string;
     }>();
   if (!row || !canAccessCampus(auth, row.campus_id)) return null;
@@ -144,7 +145,7 @@ export async function GET(request: Request) {
     attachments,
   ] = await Promise.all([
     env.DB.prepare(
-      `SELECT x.*,c.name campus_name,y.name academic_year_name,cl.name class_name,se.name section_name,su.name subject_name,u.display_name created_by_name,st.admission_number target_admission_number,trim(coalesce(st.first_name,'')||' '||coalesce(st.last_name,'')) target_student_name,(SELECT ar.resource_id FROM assignment_resources ar WHERE ar.assignment_id=x.id LIMIT 1) resource_id,(SELECT lr.title FROM assignment_resources ar JOIN learning_resources lr ON lr.id=ar.resource_id WHERE ar.assignment_id=x.id LIMIT 1) resource_title FROM assignments x JOIN campuses c ON c.id=x.campus_id JOIN academic_years y ON y.id=x.academic_year_id JOIN classes cl ON cl.id=x.class_id LEFT JOIN sections se ON se.id=x.section_id JOIN subjects su ON su.id=x.subject_id JOIN users u ON u.id=x.created_by LEFT JOIN students st ON st.id=x.target_student_id WHERE x.organization_id=?1 AND (?2='' OR x.campus_id=?2) AND x.kind=?3${scope} ORDER BY CASE x.status WHEN 'published' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END,x.due_at DESC,x.created_at DESC LIMIT 300`,
+      `SELECT x.*,CASE WHEN x.activity_type='study_worksheet' THEN (SELECT count(*) FROM assignment_targets t WHERE t.assignment_id=x.id AND t.organization_id=x.organization_id) END study_recipient_count,c.name campus_name,y.name academic_year_name,cl.name class_name,se.name section_name,su.name subject_name,u.display_name created_by_name,st.admission_number target_admission_number,trim(coalesce(st.first_name,'')||' '||coalesce(st.last_name,'')) target_student_name,(SELECT ar.resource_id FROM assignment_resources ar WHERE ar.assignment_id=x.id LIMIT 1) resource_id,(SELECT lr.title FROM assignment_resources ar JOIN learning_resources lr ON lr.id=ar.resource_id WHERE ar.assignment_id=x.id LIMIT 1) resource_title FROM assignments x JOIN campuses c ON c.id=x.campus_id JOIN academic_years y ON y.id=x.academic_year_id JOIN classes cl ON cl.id=x.class_id LEFT JOIN sections se ON se.id=x.section_id JOIN subjects su ON su.id=x.subject_id JOIN users u ON u.id=x.created_by LEFT JOIN students st ON st.id=x.target_student_id WHERE x.organization_id=?1 AND (?2='' OR x.campus_id=?2) AND x.kind=?3${scope} ORDER BY CASE x.status WHEN 'published' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END,x.due_at DESC,x.created_at DESC LIMIT 300`,
     )
       .bind(...bindings)
       .all(),
@@ -404,11 +405,13 @@ export async function PATCH(request: Request) {
     > | null,
     id = clean(body?.id, 80),
     action = clean(body?.action, 20);
-  if (!body || !id || !(await ownedAssignment(auth, id)))
+  const row = id ? await ownedAssignment(auth, id) : null;
+  if (!body || !row)
     return Response.json(
       { error: "Assignment not found or not assigned to you." },
       { status: 404 },
     );
+  if (row.activity_type === "study_worksheet" && (action !== "status" || !["published","closed"].includes(String(body.status)))) return Response.json({error:"Issued worksheets retain their original recipients and content. Use Study to manage hand-ins and grades."},{status:409});
   if (action === "status") {
     const status = clean(body.status, 20);
     if (!["draft", "published", "closed"].includes(status))
@@ -512,7 +515,9 @@ export async function DELETE(request: Request) {
   if (origin) return origin;
   const auth = await authorize("assignments.manage"),
     id = clean(new URL(request.url).searchParams.get("id"), 80);
-  if (!auth || !id || !(await ownedAssignment(auth, id)))
+  const row = auth && id ? await ownedAssignment(auth,id) : null;
+  if (row?.activity_type === "study_worksheet") return Response.json({error:"Close this assignment to preserve its student history."},{status:409});
+  if (!auth || !row)
     return Response.json(
       { error: "Assignment not found or cannot be deleted by this account." },
       { status: 404 },

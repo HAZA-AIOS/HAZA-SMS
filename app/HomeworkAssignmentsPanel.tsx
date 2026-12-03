@@ -1,4 +1,6 @@
 "use client";
+import {useAppDialogs} from "./AppDialogs";
+import {StudyDialog} from "./StudyForms";
 import SearchFirstList from "./SearchFirstList";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
@@ -49,6 +51,7 @@ export default function HomeworkAssignmentsPanel({
 }: {
   kind: "homework" | "assignment";
 }) {
+  const {confirm} = useAppDialogs();
   const singular = kind === "homework" ? "homework" : "assignment",
     singularTitle = kind === "homework" ? "Homework" : "Assignment",
     heading = kind === "homework" ? "Homework" : "Assignments";
@@ -57,8 +60,7 @@ export default function HomeworkAssignmentsPanel({
     [busy, setBusy] = useState(false),
     [modal, setModal] = useState<"create" | "view" | "edit" | null>(null),
     [selected, setSelected] = useState<Assignment | null>(null),
-    [statusFilter, setStatusFilter] = useState("all"),
-    [search, setSearch] = useState("");
+    [statusFilter, setStatusFilter] = useState("all");
   const reload = async () => {
     const response = await fetch(`/api/homework-assignments?kind=${kind}`, {
       cache: "no-store",
@@ -75,14 +77,9 @@ export default function HomeworkAssignmentsPanel({
   const visible = useMemo(
     () =>
       (data?.assignments ?? []).filter(
-        (item) =>
-          (statusFilter === "all" || item.status === statusFilter) &&
-          (!search.trim() ||
-            `${item.title} ${item.class_name} ${item.subject_name} ${item.target_student_name || ""}`
-              .toLowerCase()
-              .includes(search.trim().toLowerCase())),
+        (item) => statusFilter === "all" || item.status === statusFilter,
       ),
-    [data, search, statusFilter],
+    [data, statusFilter],
   );
   const activeCampus = data?.activeCampusId || data?.campuses[0]?.id || "",
     defaultYear =
@@ -159,7 +156,7 @@ export default function HomeworkAssignmentsPanel({
     if (response.ok) await reload();
   }
   async function remove(item: Assignment) {
-    if (!confirm(`Delete “${item.title}” permanently?`)) return;
+    if (!(await confirm(`Delete “${item.title}” permanently?`))) return;
     setBusy(true);
     const response = await fetch(
       `/api/homework-assignments?id=${encodeURIComponent(String(item.id))}`,
@@ -172,7 +169,7 @@ export default function HomeworkAssignmentsPanel({
     } else setMessage((await response.json()).error);
   }
   async function removeAttachment(item: Assignment, attachment: Attachment) {
-    if (!confirm(`Remove “${attachment.original_name}”?`)) return;
+    if (!(await confirm(`Remove “${attachment.original_name}”?`))) return;
     setBusy(true);
     const response = await fetch(
       `/api/homework-assignments/${item.id}/attachments?attachmentId=${attachment.id}`,
@@ -252,12 +249,6 @@ export default function HomeworkAssignmentsPanel({
       </div>
       <div className="learning-card">
         <div className="homework-toolbar">
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={`Search ${heading.toLowerCase()}, class or student`}
-            aria-label={`Search ${heading.toLowerCase()}`}
-          />
           <select
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
@@ -269,7 +260,7 @@ export default function HomeworkAssignmentsPanel({
             <option value="closed">Closed</option>
           </select>
         </div>
-        <SearchFirstList label="records"><div className="homework-table-wrap">
+        <SearchFirstList label={heading.toLowerCase()} placeholder="Search by title, class, subject or student"><div className="homework-table-wrap">
           <table className="homework-table">
             <thead>
               <tr>
@@ -300,7 +291,7 @@ export default function HomeworkAssignmentsPanel({
                         <small>{String(item.target_admission_number)}</small>
                       </>
                     ) : (
-                      "Whole class"
+                      item.activity_type==="study_worksheet" ? String(item.study_recipient_count)+" students" : "Whole class"
                     )}
                   </td>
                   <td>{String(item.subject_name)}</td>
@@ -325,13 +316,13 @@ export default function HomeworkAssignmentsPanel({
                       </button>
                       {data.canManage && (
                         <>
-                          <button
+                          {item.activity_type!=="study_worksheet" && <button
                             title="Edit"
                             aria-label={`Edit ${item.title}`}
                             onClick={() => open("edit", item)}
                           >
                             ✏️
-                          </button>
+                          </button>}
                           <button
                             title={
                               item.status === "published" ? "Close" : "Publish"
@@ -348,14 +339,14 @@ export default function HomeworkAssignmentsPanel({
                           >
                             {item.status === "published" ? "✅" : "📣"}
                           </button>
-                          <button
+                          {item.activity_type!=="study_worksheet" && <button
                             className="danger"
                             title="Delete"
                             disabled={busy}
                             onClick={() => remove(item)}
                           >
                             🗑
-                          </button>
+                          </button>}
                         </>
                       )}
                     </div>
@@ -372,36 +363,7 @@ export default function HomeworkAssignmentsPanel({
         </div></SearchFirstList>
       </div>
       {modal && (
-        <div
-          className="profile-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="homework-modal-title"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget && setModal(null)
-          }
-        >
-          <div className="homework-modal">
-            <header>
-              <div>
-                <small>
-                  {modal === "create"
-                    ? `New ${singular}`
-                    : modal === "edit"
-                      ? `Update ${singular}`
-                        : `${singularTitle} details`}
-                </small>
-                <h2 id="homework-modal-title">
-                  {modal === "create"
-                    ? `Create ${singular}`
-                    : String(selected?.title)}
-                </h2>
-              </div>
-              <button aria-label="Close" onClick={() => setModal(null)}>
-                ×
-              </button>
-            </header>
-            <div className="homework-modal-body">
+        <StudyDialog title={modal==="create" ? "Create "+singular : modal==="edit" ? "Edit "+singular : String(selected?.title||singularTitle)} busy={busy} onClose={()=>setModal(null)}>
               {modal === "view" && selected ? (
                 <WorkDetails
                   item={selected}
@@ -422,9 +384,7 @@ export default function HomeworkAssignmentsPanel({
                   onSubmit={save}
                 />
               )}
-            </div>
-          </div>
-        </div>
+        </StudyDialog>
       )}
     </section>
   );
@@ -443,6 +403,7 @@ function WorkDetails({
 }) {
   return (
     <div className="homework-detail">
+      {item.activity_type==="study_worksheet" && <div className="study-actions"><a href={"?portal=dashboard&module=study&studyTask="+encodeURIComponent(String(item.id))}>Open worksheet and student hand-ins</a></div>}
       <p>{String(item.instructions || "No instructions provided.")}</p>
       <dl>
         {[
@@ -450,9 +411,9 @@ function WorkDetails({
           ["Academic year", item.academic_year_name],
           ["Class", item.class_name],
           ["Section", item.section_name || "Whole class"],
-          ["Assigned to", item.target_student_name || "Whole class"],
+          ["Assigned to", item.target_student_name || (item.activity_type==="study_worksheet"?String(item.study_recipient_count)+" students":"Whole class")],
           ["Subject", item.subject_name],
-          ["Maximum points", item.max_points],
+          ["Maximum points", item.activity_type==="study_worksheet" && !Number(item.max_points)?"Ungraded":item.max_points],
           ["Assigned on", item.assigned_on],
           [
             "Due",

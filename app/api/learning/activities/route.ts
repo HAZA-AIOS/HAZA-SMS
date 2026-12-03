@@ -16,7 +16,7 @@ async function canTeach(auth: AuthzContext, campusId: string, yearId: string, cl
 }
 
 async function owned(auth: AuthzContext, id: string) {
-  const row = await env.DB.prepare("SELECT * FROM assignments WHERE id=?1 AND organization_id=?2").bind(id, auth.organizationId).first<Record<string, string | number | null>>();
+  const row = await env.DB.prepare("SELECT * FROM assignments WHERE id=?1 AND organization_id=?2 AND activity_type!='study_worksheet'").bind(id, auth.organizationId).first<Record<string, string | number | null>>();
   if (!row || !canAccessCampus(auth, String(row.campus_id))) return null;
   if (teacherScoped(auth) && row.created_by !== auth.userId) return null;
   return row;

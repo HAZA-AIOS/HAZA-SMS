@@ -99,6 +99,8 @@ const tenantTables = [
   "lms_mastery_pathway_assessments",
   "lms_assessment_responses",
   "assignment_attachments",
+  "study_worksheets",
+  "study_tasks",
   "fee_categories",
   "fee_structures",
   "fee_structure_items",
@@ -332,6 +334,8 @@ export async function POST(request: Request) {
       "assignment_resources",
     );
     const linkedTables = {
+      study_recipients: "SELECT r.* FROM study_recipients r JOIN study_tasks t ON t.assignment_id=r.assignment_id WHERE t.organization_id=?1",
+      study_work_events: "SELECT e.* FROM study_work_events e JOIN study_tasks t ON t.assignment_id=e.assignment_id WHERE t.organization_id=?1",
       campus_memberships:
         "SELECT cm.* FROM campus_memberships cm JOIN organization_memberships m ON m.id=cm.membership_id JOIN campuses c ON c.id=cm.campus_id WHERE m.organization_id=?1 AND c.organization_id=?1",
       membership_roles:

@@ -25,7 +25,7 @@ export async function GET(request:Request){
   canAcademic?env.DB.prepare("SELECT id,title,description,resource_type,external_url,asset_id FROM learning_resources WHERE organization_id=?1 AND status='published' AND (campus_id IS NULL OR campus_id=?2) AND (academic_year_id IS NULL OR academic_year_id=?3) AND (class_id IS NULL OR class_id=?4) AND (section_id IS NULL OR section_id=?5) ORDER BY published_at DESC LIMIT 100").bind(a.organizationId,profile.campus_id,profile.academic_year_id,profile.class_id,profile.section_id).all<Row>():Promise.resolve({results:[] as Row[]}),
   canFinancial?env.DB.prepare("SELECT id,invoice_number,billing_month,due_on,total_amount,paid_amount,balance_amount,status FROM fee_invoices WHERE organization_id=?1 AND student_id=?2 ORDER BY due_on DESC LIMIT 100").bind(a.organizationId,child.id).all<Row>():Promise.resolve({results:[] as Row[]}),
   canAcademic ? env.DB.prepare(`
-    SELECT x.id,x.title,x.kind,x.instructions,x.due_at,x.max_points,s.name subject_name,
+    SELECT x.id,x.title,x.kind,x.activity_type,x.instructions,x.due_at,x.max_points,s.name subject_name,
       sub.status submission_status,sub.submitted_at
     FROM assignments x
     LEFT JOIN subjects s ON s.id=x.subject_id AND s.organization_id=x.organization_id

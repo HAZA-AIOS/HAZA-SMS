@@ -46,7 +46,7 @@ async function assignmentFor(
   id: string,
 ) {
   const row = await env.DB.prepare(
-    "SELECT id,campus_id FROM assignments WHERE id=?1 AND organization_id=?2",
+    "SELECT id,campus_id FROM assignments WHERE id=?1 AND organization_id=?2 AND activity_type!='study_worksheet'",
   )
     .bind(id, auth.organizationId)
     .first<{ id: string; campus_id: string }>();
