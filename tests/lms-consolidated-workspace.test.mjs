@@ -112,7 +112,7 @@ test('overview achievements follow current evidence and school progress visibili
 
 test('Learning bootstrap no longer ships broad record feeds or draft instructions',async()=>{
  const t=workFixture();t.setAuth({campuses:[{id:'campus',name:'Main',isMain:1}]});
- const api=load(read('app/api/learning/route.ts'),{'cloudflare:workers':{env:t.env},'../../../lib/authorization':{authorize:async()=>t.getAuth(),canAccessCampus:(a,c)=>a.organizationWide||a.allowedCampusIds.has(c)},'../../../lib/security':{requireSameOrigin:()=>null,enforceRateLimit:async()=>true,safeMetadata:JSON.stringify},'../../../lib/resource-content':load(read('lib/resource-content.ts'))});
+ const api=load(read('app/api/learning/route.ts'),{'../../../lib/demo-school':load(read('lib/demo-school.ts')),'cloudflare:workers':{env:t.env},'../../../lib/authorization':{authorize:async()=>t.getAuth(),canAccessCampus:(a,c)=>a.organizationWide||a.allowedCampusIds.has(c)},'../../../lib/security':{requireSameOrigin:()=>null,enforceRateLimit:async()=>true,safeMetadata:JSON.stringify},'../../../lib/resource-content':load(read('lib/resource-content.ts'))});
  assert.equal((await api.GET()).status,403);t.teacher();
  const r=await api.GET();assert.equal(r.status,200);
  const d=await r.json();assert.deepEqual(d.resources,[]);assert.deepEqual(d.timeline,[]);assert.deepEqual(d.queue,[]);

@@ -72,6 +72,6 @@ export async function POST(request:Request){
   }
   statements.push(env.DB.prepare("INSERT INTO audit_logs (id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome,metadata_json) VALUES (?1,?2,?3,?4,'organization.register','organization',?2,'success',?5)").bind(auditId,organizationId,campusId,userId,JSON.stringify({provider:"chatgpt",mainCampus:campusName,plan})));
 
-  try{await env.DB.batch(statements);return Response.json({ok:true,organizationId,nextPath:plan==="demo"?"/?portal=dashboard":"/subscription"});}
+  try{await env.DB.batch(statements);return Response.json({ok:true,organizationId,nextPath:plan==="demo"?"/demo":"/subscription"});}
   catch(error){console.error("registration_failed",error);return Response.json({error:"The school workspace could not be created. Please try again."},{status:500});}
 }

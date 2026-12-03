@@ -5431,3 +5431,22 @@ export const studyWorkEvents = sqliteTable("study_work_events", {
   feedback: text("feedback"),
   createdAt: integer("created_at").notNull(),
 }, t => [primaryKey({ columns:[t.assignmentId,t.studentId,t.revision] }),index("study_event_file_idx").on(t.submissionId,t.action)]);
+
+// The shared demo is a separate school. Visitor access never grants a school membership.
+export const schoolDemoPasses = sqliteTable("school_demo_passes", {
+  visitorKey: text("visitor_key").primaryKey(),
+  startsAt: integer("starts_at").notNull(),
+  endsAt: integer("ends_at").notNull(),
+});
+
+export const schoolDemoTransferRows = sqliteTable("school_demo_transfer_rows", {
+  run: text("run").notNull(),
+  entity: text("entity").notNull(),
+  sourceRow: integer("source_row").notNull(),
+  recordId: text("record_id"),
+  payload: text("payload"),
+}, t => [
+  primaryKey({columns:[t.run,t.entity,t.sourceRow]}),
+  index("school_demo_transfer_ids").on(t.run,t.entity,t.recordId),
+  check("school_demo_transfer_verified",sql`${t.sourceRow} >= 0`),
+]);

@@ -19,7 +19,7 @@ function setup(){
  const env={DB:{prepare,batch:async statements=>{sql.exec('BEGIN');try{const out=[];for(const st of statements)out.push(await st.run());sql.exec('COMMIT');return out}catch(error){sql.exec('ROLLBACK');throw error}}},BUCKET:{put:async()=>{uploads++},delete:async()=>{}}};
  const auth={organizationId:'test-org',userId:'test-user',activeCampusId:'test-campus',organizationWide:true,allowedCampusIds:new Set(['test-campus']),campuses:[],permissions:new Set(['resources.manage']),linkedStudentId:null,linkedGuardianId:null,linkedStaffId:null};
  const common={'cloudflare:workers':{env},authorization:{authorize:async()=>auth,canAccessCampus:(_a,c)=>c==='test-campus'},security:{requireSameOrigin:()=>null,enforceRateLimit:async()=>true,safeMetadata:JSON.stringify},content};
- function module(path,depth){return load(read(path),{'cloudflare:workers':common['cloudflare:workers'],[depth+'lib/authorization']:common.authorization,[depth+'lib/security']:common.security,[depth+'lib/resource-content']:content});}
+ function module(path,depth){return load(read(path),{'cloudflare:workers':common['cloudflare:workers'],[depth+'lib/demo-school']:{demoSourceSchoolId:'source-school'},[depth+'lib/authorization']:common.authorization,[depth+'lib/security']:common.security,[depth+'lib/resource-content']:content});}
  return {sql,legacy:module('app/api/learning/route.ts','../../../'),resources:module('app/api/learning/resources/route.ts','../../../../'),writes:()=>writes,uploads:()=>uploads};
 }
 const request=(body,method='POST')=>new Request('https://school.test/api/learning',{method,headers:{'content-type':'application/json'},body:JSON.stringify(body)});

@@ -4,6 +4,8 @@ import { env } from "cloudflare:workers";
 import { authorize, canAccessCampus, type AuthzContext } from "../../../lib/authorization";
 import { enforceRateLimit, requireSameOrigin, safeMetadata } from "../../../lib/security";
 
+import {demoSourceSchoolId} from "../../../lib/demo-school";
+
 export const dynamic = "force-dynamic";
 const clean=(value:unknown,max=1000)=>String(value??"").trim().slice(0,max);
 const tabs=["archives","overview","objectives","planning","resources","activities","submissions","gradebook","portfolios","progress","assessments","achievements","reports","settings","syllabus"];
@@ -45,7 +47,7 @@ export async function GET(){
   Promise.resolve([]),
  ]);
  const timeline=[...resourceEvents.results,...assignmentEvents.results,...syllabusEvents.results].sort((a,b)=>Number((b as Record<string,unknown>).occurred_at)-Number((a as Record<string,unknown>).occurred_at)).slice(0,20);
- return Response.json({workspaceKey:auth.organizationId+":"+auth.userId+":"+campus,resources:resources.results,academicYears:years.results,terms:terms.results,grades:grades.results,classes:classes.results,sections:sections.results,subjects:subjects.results,campuses:auth.campuses,activeCampusId:auth.activeCampusId,settings,preference,summary,timeline,queue,role:roleFor(auth),permissions:{canManageResources:auth.permissions.has("resources.manage"),canPlan:auth.permissions.has("lms.plan"),canPublish:auth.permissions.has("lms.publish"),canReview:auth.permissions.has("lms.review"),canViewAnalytics:auth.permissions.has("lms.analytics.view"),canManageSettings:auth.organizationWide&&auth.permissions.has("lms.settings.manage")}}, {headers:{"cache-control":"private, no-store"}});
+ return Response.json({canTransferDemo:auth.organizationWide && auth.organizationId===demoSourceSchoolId && auth.identityProvider==="chatgpt" && auth.permissions.has("backups.create"),workspaceKey:auth.organizationId+":"+auth.userId+":"+campus,resources:resources.results,academicYears:years.results,terms:terms.results,grades:grades.results,classes:classes.results,sections:sections.results,subjects:subjects.results,campuses:auth.campuses,activeCampusId:auth.activeCampusId,settings,preference,summary,timeline,queue,role:roleFor(auth),permissions:{canManageResources:auth.permissions.has("resources.manage"),canPlan:auth.permissions.has("lms.plan"),canPublish:auth.permissions.has("lms.publish"),canReview:auth.permissions.has("lms.review"),canViewAnalytics:auth.permissions.has("lms.analytics.view"),canManageSettings:auth.organizationWide&&auth.permissions.has("lms.settings.manage")}}, {headers:{"cache-control":"private, no-store"}});
 }
 
 export async function POST(request:Request){
