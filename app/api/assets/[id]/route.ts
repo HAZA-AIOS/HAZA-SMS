@@ -1,13 +1,18 @@
+import {isRestrictedOfficialAsset,officialAssetLabels} from "../../../../lib/institution-profile";
 import {familyChildren} from '../../../../lib/family-access';
 import { env } from "cloudflare:workers";
 import { authorize, requireCampusAccess } from "../../../../lib/authorization";
 
 export const dynamic="force-dynamic";
 export async function GET(request:Request,{params}:{params:Promise<{id:string}>}){
-  const auth=await authorize();if(!auth || (!auth.linkedStudentId && !auth.linkedGuardianId && !auth.permissions.has("assets.download")))return Response.json({error:"You do not have permission to download files."},{status:403});
+  const auth=await authorize();if(!auth || (!auth.linkedStudentId && !auth.linkedGuardianId && !auth.permissions.has("assets.download") && !auth.permissions.has("settings.edit")))return Response.json({error:"You do not have permission to download files."},{status:403});
   const {id}=await params;
-  const asset=await env.DB.prepare("SELECT r2_key,original_name,content_type,campus_id FROM storage_assets WHERE id=?1 AND organization_id=?2").bind(id,auth.organizationId).first<{r2_key:string;original_name:string;content_type:string;campus_id:string|null}>();
+  const asset=await env.DB.prepare("SELECT asset_type,r2_key,original_name,content_type,campus_id FROM storage_assets WHERE id=?1 AND organization_id=?2").bind(id,auth.organizationId).first<{asset_type:string;r2_key:string;original_name:string;content_type:string;campus_id:string|null}>();
   if(!asset)return Response.json({error:"File not found."},{status:404});
+  if(!auth.linkedStudentId && !auth.linkedGuardianId && !auth.permissions.has("assets.download") && !Object.hasOwn(officialAssetLabels,asset.asset_type))
+    return Response.json({error:"You do not have permission to download files."},{status:403});
+  if(isRestrictedOfficialAsset(asset.asset_type) && (!auth.permissions.has("settings.edit") || (!asset.campus_id && !auth.organizationWide)))
+    return Response.json({error:"School settings permission is required to access this official file."},{status:403});
   if(asset.campus_id){const denied=await requireCampusAccess(auth,asset.campus_id,"asset.download");if(denied)return denied;}
   if(auth.linkedStudentId && !auth.organizationWide){
     if(!auth.permissions.has("portal.view"))return Response.json({error:"File not found."},{status:404});
