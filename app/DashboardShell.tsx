@@ -73,6 +73,7 @@ const AnalyticsPanel = lazy(() => import("./AnalyticsPanel"));
 const ProductionReadinessPanel = lazy(
   () => import("./ProductionReadinessPanel"),
 );
+const TemplatesPanel = lazy(() => import("./TemplatesPanel"));
 const ReportsPanel = lazy(() => import("./ReportsPanel"));
 const MigrationPanel = lazy(() => import("./MigrationPanel"));
 
@@ -115,6 +116,7 @@ const navigation = [
   ["🧭", "Operations"],
   ["📊", "Analytics"],
   ["📑", "Reports"],
+  ["📜", "Templates"],
   ["🌐", "Landing Page"],
   ["📦", "Data Migration"],
 ] as const;
@@ -127,7 +129,7 @@ const navigationCategories = [
   {title: "Staff & Payroll", modules: ["Staff", "Teachers", "Staff Attendance", "Biometrics", "Payroll"]},
   {title: "Communication", modules: ["Communication"]},
   {title: "Reports & Analytics", modules: ["Analytics", "Reports"]},
-  {title: "Administration", modules: ["Operations", "Configuration", "Access Control", "Security & Audit", "Monitoring", "Landing Page", "Data Migration"]},
+  {title: "Administration", modules: ["Templates", "Operations", "Configuration", "Access Control", "Security & Audit", "Monitoring", "Landing Page", "Data Migration"]},
 ];
 
 const dashboardViewSlug = (view: string) =>
@@ -166,6 +168,7 @@ export default function DashboardShell({
   canViewOperations,
   canViewAnalytics,
   canViewReports,
+  canViewTemplates,
   canViewMonitoring,
   canViewFees,
   canViewMigration,
@@ -209,6 +212,7 @@ export default function DashboardShell({
   canViewOperations: boolean;
   canViewAnalytics: boolean;
   canViewReports: boolean;
+  canViewTemplates: boolean;
   canViewMonitoring: boolean;
   canViewFees: boolean;
   canViewMigration: boolean;
@@ -476,6 +480,7 @@ export default function DashboardShell({
       canViewOperations && "Operations",
       canViewAnalytics && "Analytics",
       canViewReports && "Reports",
+      canViewTemplates && "Templates",
       publicContentData && "Landing Page",
       canViewMigration && "Data Migration",
     ].filter((view): view is string => Boolean(view)),
@@ -1086,6 +1091,8 @@ export default function DashboardShell({
             <OperationsPanel />
           ) : activeView === "Analytics" && canViewAnalytics ? (
             <AnalyticsPanel />
+          ) : activeView === "Templates" && canViewTemplates ? (
+            <TemplatesPanel key={activeCampusId || "all"}/>
           ) : activeView === "Reports" && canViewReports ? (
             <ReportsPanel />
           ) : activeView === "Fees" && canViewFees ? (

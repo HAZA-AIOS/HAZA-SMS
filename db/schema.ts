@@ -5465,3 +5465,31 @@ export const schoolDemoTransferRows = sqliteTable("school_demo_transfer_rows", {
   index("school_demo_transfer_ids").on(t.run,t.entity,t.recordId),
   check("school_demo_transfer_verified",sql`${t.sourceRow} >= 0`),
 ]);
+
+export const documentTemplates = sqliteTable("document_templates", {
+  id:text("id").primaryKey(),
+  organizationId:text("organization_id").notNull().references(()=>organizations.id,{onDelete:"cascade"}),
+  campusId:text("campus_id").references(()=>campuses.id,{onDelete:"restrict"}),
+  title:text("title").notNull(),category:text("category").notNull(),audience:text("audience").notNull(),
+  revision:integer("revision").notNull().default(1),configJson:text("config_json").notNull(),
+  archivedAt:integer("archived_at"),updatedBy:text("updated_by").notNull().references(()=>users.id),
+  updatedAt:integer("updated_at").notNull().default(sql`(unixepoch()*1000)`),
+},t=>[index("document_templates_scope_idx").on(t.organizationId,t.campusId,t.archivedAt,t.title)]);
+export const documentTemplateVersions = sqliteTable("document_template_versions", {
+  templateId:text("template_id").notNull().references(()=>documentTemplates.id,{onDelete:"cascade"}),
+  revision:integer("revision").notNull(),organizationId:text("organization_id").notNull().references(()=>organizations.id,{onDelete:"cascade"}),
+  configJson:text("config_json").notNull(),createdBy:text("created_by").notNull().references(()=>users.id),
+  createdAt:integer("created_at").notNull().default(sql`(unixepoch()*1000)`),
+},t=>[primaryKey({columns:[t.templateId,t.revision]})]);
+export const issuedDocuments = sqliteTable("issued_documents", {
+  id:text("id").primaryKey(),organizationId:text("organization_id").notNull().references(()=>organizations.id,{onDelete:"cascade"}),
+  campusId:text("campus_id").notNull().references(()=>campuses.id,{onDelete:"restrict"}),serial:text("serial").notNull(),
+  templateId:text("template_id").notNull(),templateRevision:integer("template_revision").notNull(),
+  title:text("title").notNull(),category:text("category").notNull(),recipientType:text("recipient_type").notNull(),
+  recipientId:text("recipient_id"),recipientName:text("recipient_name").notNull(),issueDate:text("issue_date").notNull(),
+  requestKey:text("request_key").notNull(),requestHash:text("request_hash").notNull(),recipientKey:text("recipient_key").notNull(),
+  html:text("html").notNull(),snapshotJson:text("snapshot_json").notNull(),issuedBy:text("issued_by").notNull().references(()=>users.id),
+  cancelledAt:integer("cancelled_at"),cancelledBy:text("cancelled_by").references(()=>users.id),cancellationReason:text("cancellation_reason"),
+  createdAt:integer("created_at").notNull().default(sql`(unixepoch()*1000)`),
+},t=>[uniqueIndex("issued_documents_serial_uq").on(t.organizationId,t.serial),uniqueIndex("issued_documents_request_uq").on(t.organizationId,t.requestKey,t.recipientKey),
+ index("issued_documents_scope_idx").on(t.organizationId,t.campusId,t.createdAt)]);
