@@ -1,3 +1,4 @@
+import {officialAssetTypes} from "../../../../lib/institution-profile";
 import {env} from "cloudflare:workers";
 import {authorize} from "../../../../lib/authorization";
 import {enforceRateLimit,requireSameOrigin,safeMetadata} from "../../../../lib/security";
@@ -35,7 +36,7 @@ export async function POST(request:Request){
  try{await env.DB.batch(statements);}catch(error){console.error('People cleanup rolled back',error instanceof Error?error.message:'Database error');return Response.json({error:'Cleanup failed and the database transaction was rolled back. No deletion was confirmed.'},{status:500});}
  // Remove only unreferenced documents belonging to deleted records. Shared learning/configuration assets stay.
  let fileFailures=0,filesDeleted=0;
- for(const id of assetIds){const asset=await env.DB.prepare("SELECT r2_key,asset_type FROM storage_assets WHERE id=?1 AND organization_id=?2").bind(id,auth.organizationId).first<{r2_key:string;asset_type:string}>();if(!asset||['logo_primary','logo_secondary','report_header','principal_signature','paid_stamp','student_handbook','report_background','vice_principal_signature','section_head_signature','accounts_signature','exam_controller_signature'].includes(asset.asset_type))continue;
+ for(const id of assetIds){const asset=await env.DB.prepare("SELECT r2_key,asset_type FROM storage_assets WHERE id=?1 AND organization_id=?2").bind(id,auth.organizationId).first<{r2_key:string;asset_type:string}>();if(!asset||officialAssetTypes.includes(asset.asset_type))continue;
  let referenced=false;for(const ref of peopleAssetReferences){if(await env.DB.prepare(`SELECT 1 ok FROM ${ref.table} WHERE ${ref.column}=?1 LIMIT 1`).bind(id).first()){referenced=true;break;}}if(referenced)continue;
  try{await env.BUCKET.delete(asset.r2_key);await env.DB.prepare('DELETE FROM storage_assets WHERE id=?1 AND organization_id=?2').bind(id,auth.organizationId).run();filesDeleted++;}catch{fileFailures++;}}
  const after=(await preview(auth.organizationId)).plan;

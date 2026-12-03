@@ -1,3 +1,4 @@
+import {currentOfficialFiles} from "../lib/official-document-files";
 import {dashboardCampusId} from "../lib/dashboard-campus";
 import { loadStudentPersonalProfile } from "../lib/student-personal-profile";
 import { env } from "cloudflare:workers";
@@ -240,6 +241,7 @@ async function loadAccessData(organizationId: string, schoolAccountEditor: boole
 
 async function loadConfigurationData(
   organizationId: string,
+  canEditSchoolFiles: boolean,
 ): Promise<ConfigurationData> {
   const [school, campuses, academicYears, assets] = await Promise.all([
     env.DB.prepare(
@@ -257,18 +259,15 @@ async function loadConfigurationData(
     )
       .bind(organizationId)
       .all<ConfigurationData["academicYears"][number]>(),
-    env.DB.prepare(
-      "SELECT id,asset_type,campus_id,original_name FROM storage_assets WHERE organization_id=?1 ORDER BY created_at DESC",
-    )
-      .bind(organizationId)
-      .all<ConfigurationData["assets"][number]>(),
+    currentOfficialFiles(env.DB,organizationId,true),
   ]);
   if (!school) throw new Error("School configuration is missing.");
   return {
     school,
     campuses: campuses.results,
     academicYears: academicYears.results,
-    assets: assets.results,
+    assets,
+    canEditSchoolFiles,
   };
 }
 
@@ -891,7 +890,7 @@ export default async function Home({
       ? loadAccessData(refreshedAccess.organizationId, refreshedAccess.organizationWide && refreshedAccess.permissions.has("users.edit"), refreshedAccess.activeCampusId ?? (refreshedAccess.organizationWide ? null : ""))
       : Promise.resolve(null),
     canViewConfiguration
-      ? loadConfigurationData(refreshedAccess.organizationId)
+      ? loadConfigurationData(refreshedAccess.organizationId,refreshedAccess.permissions.has("settings.edit"))
       : Promise.resolve(null),
     canViewSecurity
       ? loadSecurityData(refreshedAccess.organizationId)

@@ -1,3 +1,4 @@
+import {officialAssetTypes} from "../../../../lib/institution-profile";
 import { env } from "cloudflare:workers";
 import { authorize } from "../../../../lib/authorization";
 import {
@@ -308,9 +309,9 @@ export async function POST(request: Request) {
     );
 
   const assetRows = await env.DB.prepare(
-    "SELECT r2_key FROM storage_assets WHERE organization_id=?1 AND asset_type NOT IN ('logo_primary','logo_secondary','report_header','principal_signature','paid_stamp','student_handbook','report_background','vice_principal_signature','section_head_signature','accounts_signature','exam_controller_signature') AND id NOT IN (SELECT avatar_asset_id FROM users WHERE avatar_asset_id IS NOT NULL)",
+    "SELECT r2_key FROM storage_assets WHERE organization_id=?1 AND asset_type NOT IN (SELECT value FROM json_each(?2)) AND id NOT IN (SELECT avatar_asset_id FROM users WHERE avatar_asset_id IS NOT NULL)",
   )
-    .bind(auth.organizationId)
+    .bind(auth.organizationId,JSON.stringify(officialAssetTypes))
     .all<{ r2_key: string }>();
   const statements = [
     // D1 batches are atomic. Defer FK checks until all dependent modules are cleared.
@@ -344,8 +345,8 @@ export async function POST(request: Request) {
       "DELETE FROM organization_memberships WHERE organization_id=?1 AND id<>?2",
     ).bind(auth.organizationId, auth.membershipId),
     env.DB.prepare(
-      "DELETE FROM storage_assets WHERE organization_id=?1 AND asset_type NOT IN ('logo_primary','logo_secondary','report_header','principal_signature','paid_stamp','student_handbook','report_background','vice_principal_signature','section_head_signature','accounts_signature','exam_controller_signature') AND id NOT IN (SELECT avatar_asset_id FROM users WHERE avatar_asset_id IS NOT NULL)",
-    ).bind(auth.organizationId),
+      "DELETE FROM storage_assets WHERE organization_id=?1 AND asset_type NOT IN (SELECT value FROM json_each(?2)) AND id NOT IN (SELECT avatar_asset_id FROM users WHERE avatar_asset_id IS NOT NULL)",
+    ).bind(auth.organizationId,JSON.stringify(officialAssetTypes)),
     env.DB.prepare("DELETE FROM audit_logs WHERE organization_id=?1").bind(
       auth.organizationId,
     ),

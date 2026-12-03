@@ -1,0 +1,16 @@
+.school-official-files .school-file-group { padding: 1rem 1.25rem; }
+.school-file-group h3 { margin: 0 0 .75rem; font-size: 1rem; }
+.school-file-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap: .8rem; }
+.school-file-slot { display: flex; flex-direction: column; gap: .55rem; min-width: 0; padding: 1rem; border: 1px solid var(--dash-border,currentColor); border-radius: .65rem; }
+.school-file-heading,.school-file-controls { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.school-file-heading strong,.school-file-slot label { font-size: .94rem; }
+.school-file-slot label { display: grid; gap: .4rem; }
+.school-file-slot small,.school-file-slot p { overflow-wrap: anywhere; margin: 0; font-size: .85rem; }
+.school-file-slot a { text-decoration: underline; }
+.school-file-slot input { min-width: 0; max-width: 100%; font: inherit; }
+.school-file-slot input[type="text"] { padding: .45rem .6rem; border-radius: .4rem; }
+.school-file-controls { margin-top: auto; flex-wrap: wrap; }
+.school-file-controls input { flex: 1 1 10rem; font-size: .85rem; }
+.school-file-controls button { padding: .4rem .75rem; border-radius: .4rem; }
+.school-file-controls button:disabled { opacity: .55; }
+.school-brand-preview { width: auto; height: 2.75rem; align-self: flex-start; object-fit: contain; }
