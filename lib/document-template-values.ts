@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { AuthzContext } from "./authorization";
+import { reportMoney } from "./report-identity";
 import { loadReportIdentity } from "./report-identity";
 import {
   documentText as esc,
@@ -101,6 +102,8 @@ export async function templateValues(
       .bind(auth.organizationId, campus, id)
       .first<Record<string, string>>();
     Object.assign(values, {
+      conduct: "",
+      dues: "",
       name: row.name,
       number: row.number,
       guardian: row.guardian || "",
@@ -115,6 +118,15 @@ export async function templateValues(
           ? placement.ended_on || ""
           : "",
     });
+    if (design.editableFields?.includes("dues") && auth.permissions.has("fees.print")) {
+      const balances = await env.DB.prepare(`SELECT
+        coalesce((SELECT sum(balance_amount) FROM fee_invoices WHERE organization_id=?1 AND campus_id=?2 AND student_id=?3 AND status!='void'),0) invoices,
+        coalesce((SELECT sum(debit-credit) FROM student_historical_ledger_entries WHERE organization_id=?1 AND campus_id=?2 AND student_id=?3 AND deleted_at IS NULL),0) historical,
+        EXISTS(SELECT 1 FROM fee_invoices WHERE organization_id=?1 AND campus_id=?2 AND student_id=?3 AND status!='void' AND invoice_number LIKE 'LEGACY-BALANCE-%') carried`)
+        .bind(auth.organizationId, campus, id).first<{invoices:number;historical:number;carried:number}>();
+      const due = Number(balances?.invoices || 0) + Math.max(0, Number(row.opening_balance_due || 0), balances?.carried ? 0 : Number(balances?.historical || 0));
+      values.dues = due > 0 ? reportMoney(due, identity.currency) : "Nil";
+    }
     photoId = row.photo_asset_id || "";
     if (assessmentId) {
       if (
@@ -223,6 +235,9 @@ export async function templateValues(
   // Only explicitly editable document wording can override recorded values.
   for (const key of ["award", "reason", "remarks", ...design.customFields])
     values[key] = custom[key] || "";
+  for (const key of design.editableFields || []) {
+    if (custom[key]?.trim()) values[key] = custom[key].trim();
+  }
   if (design.audience === "general") values.name = custom.name || "";
   return { values, photoId, identity };
 }

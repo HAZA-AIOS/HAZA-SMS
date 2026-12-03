@@ -238,6 +238,9 @@ export default function TemplatesPanel() {
                     ...starterTemplates[0].config,
                     title: "New template",
                     body: "{{remarks}}",
+                    fields: [], bundledBackground: undefined, editableFields: [],
+                    header: "school", signatures: [], prefix: "DOC", margin: 16,
+                    fontFamily: "Arial", bodyFontSize: 13,
                   },
                 });
               } else switchTab(t);
@@ -532,9 +535,9 @@ function TemplateEditor({
               templateId: t.copyFrom || t.id,
               slot: "background",
             })
-        : "",
+        : !removeBg ? design.bundledBackground || "" : "",
     );
-  }, [background, design.background, removeBg, t.id, t.revision, t.copyFrom]);
+  }, [background, design.bundledBackground, design.background, removeBg, t.id, t.revision, t.copyFrom]);
   const field = design.fields.find((f) => f.id === selected);
   const update = (change: Partial<TemplateDesign>) =>
     setDesign((d) => ({ ...d, ...change }));
@@ -882,7 +885,7 @@ function TemplateEditor({
                       })
                     }
                   />
-                  {k.replaceAll("_", " ")}
+                  {documentFields.find(f => f[0] === k)?.[1] || k.replaceAll("_", " ")}
                 </label>
               ))}
             </div>
@@ -1006,6 +1009,8 @@ function TemplateEditor({
                   textAlign: f.align,
                   fontSize: Math.min(f.fontSize, 24),
                   fontWeight: f.bold ? 700 : 400,
+                  color: f.color,
+                  fontFamily: design.fontFamily,
                 }}
                 onClick={() => setSelected(f.id)}
                 onPointerDown={(e) => {
@@ -1020,7 +1025,7 @@ function TemplateEditor({
                   };
                 }}
               >
-                {f.key === "text" ? f.text : "{{" + f.key + "}}"}
+                {f.key === "wording" ? design.body : f.key === "text" ? f.text : "{{" + f.key + "}}"}
               </button>
             ))}
             {!design.fields.length && (
@@ -1066,6 +1071,14 @@ function TemplateEditor({
                   />
                 </label>
               ))}
+              <label>
+                Text color
+                <input type="color" value={field.color || "#17252b"} onChange={e => move(field.id, {color:e.target.value})} />
+              </label>
+              <label>
+                Height (%) — optional
+                <input type="number" min="1" max="100" value={field.height ?? ""} onChange={e => move(field.id, {height:e.target.value ? Number(e.target.value) : undefined})} />
+              </label>
               <label>
                 Alignment
                 <select
@@ -1505,19 +1518,19 @@ function TemplateGenerator({
             )}
           </>
         )}
+        {!!t.config.editableFields?.length && <p>These optional edits apply only to this document. Student profiles and fee ledgers stay unchanged. Select one student for individual edits; bulk documents use each student’s recorded details and a shared conduct remark. Conduct and arrears must be reviewed before issuance.</p>}
         <div className="template-form-grid">
           {[
             ...(t.config.audience === "general" ? ["name"] : []),
-            "award",
-            "reason",
-            "remarks",
+            ...(t.config.editableFields?.length ? t.config.editableFields : ["award", "reason", "remarks"]),
             ...t.config.customFields,
           ].map((k) => (
             <label key={k}>
-              {k.replaceAll("_", " ")}
+              {documentFields.find(f => f[0] === k)?.[1] || k.replaceAll("_", " ")}
               <textarea
                 rows={k === "remarks" ? 4 : 2}
-                disabled={busy}
+                placeholder={t.config.editableFields?.includes(k) ? "Leave empty to use the recorded value" : ""}
+                disabled={busy || (!!t.config.editableFields?.includes(k) && k !== "conduct" && ids.length > 1)}
                 value={custom[k] || ""}
                 onChange={(e) =>
                   setCustom((old) => ({ ...old, [k]: e.target.value }))
