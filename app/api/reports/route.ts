@@ -1,3 +1,6 @@
+import {loadReportIdentity,reportMoney} from "../../../lib/report-identity";
+import {registerReport} from "../../../lib/register-report";
+import {renderReport,reportTable} from "../../../lib/report-layout";
 import { env } from "cloudflare:workers";
 import { authorize } from "../../../lib/authorization";
 import { safeMetadata } from "../../../lib/security";
@@ -241,22 +244,16 @@ const reports: ReportMeta[] = [
   },
   ...operationalReports.map(({ key, category, title, description, icon, permission, snapshot }) =>
     ({ key, category, title, description, icon, permission, snapshot })),
+  { key: "staff.profile", category: "Employees", title: "Individual Employee Report",
+    description: "Find an employee and print their employment profile.", icon: "🪪", permission: "staff.view", snapshot: true },
   { key: "fees.statement", category: "Fee & Finance", title: "Student Fee Statement",
     description: "Find a student and open their complete printable statement, including historical ledger entries, invoices and receipts.",
     icon: "📄", permission: "fees.print", snapshot: true },
 ];
 const iso = /^\d{4}-\d{2}-\d{2}$/;
 const clean = (v: string | null, n = 80) => (v ?? "").trim().slice(0, n);
-const esc = (v: unknown) =>
-  String(v ?? "").replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
 const csv = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
-const money = (v: unknown) => `PKR ${Number(v || 0).toLocaleString("en-PK")}`;
+
 
 async function runReport(
   key: string,
@@ -604,9 +601,10 @@ export async function GET(request: Request) {
     )
       .bind(auth.organizationId)
       .all();
+    const settings=await env.DB.prepare("SELECT currency FROM organization_settings WHERE organization_id=?1").bind(auth.organizationId).first<{currency:string}>();
     return Response.json(
       {
-        reports: available,
+        currency:settings?.currency||"", reports: available,
         campuses,
         defaultCampusId: auth.activeCampusId,
         allCampuses: auth.organizationWide && !auth.activeCampusId,
@@ -630,6 +628,29 @@ export async function GET(request: Request) {
     return Response.json({ error: "Campus access denied." }, { status: 403 });
   const offsetParam = Number(url.searchParams.get("offset") || 0);
   const offset = Number.isSafeInteger(offsetParam) && offsetParam >= 0 ? offsetParam : 0;
+  if(key==="staff.profile"){
+    if(format==="json"){
+      const q=clean(url.searchParams.get("q"),140);
+      const matches=await env.DB.prepare(`SELECT s.id,trim(s.first_name||' '||coalesce(s.last_name,'')) name,s.employee_number number,
+        s.status,s.campus_id,c.name campus FROM staff s JOIN campuses c ON c.id=s.campus_id AND c.organization_id=s.organization_id
+        WHERE s.organization_id=?1 AND (?2='' OR s.campus_id=?2) AND (?3='' OR instr(lower(s.first_name||' '||coalesce(s.last_name,'')||' '||s.employee_number),lower(?3))>0)
+        ORDER BY s.first_name,s.last_name,s.id LIMIT 26 OFFSET ?4`).bind(auth.organizationId,campusId,q,offset).all();
+      return Response.json({people:matches.results.slice(0,25),hasMore:matches.results.length>25},{headers:{"cache-control":"private, no-store"}});
+    }
+    if(format!=="print")return Response.json({error:"Select an employee to print their profile."},{status:400});
+    const id=clean(url.searchParams.get("employeeId"));
+    const person=await env.DB.prepare(`SELECT id,campus_id,employee_number,trim(first_name||' '||coalesce(last_name,'')) name,
+      joined_on,designation,department,staff_category,status,photo_asset_id,employment_type FROM staff
+      WHERE organization_id=?1 AND id=?2 AND (?3='' OR campus_id=?3)`).bind(auth.organizationId,id,campusId).first<Record<string,string>>();
+    if(!person || !auth.allowedCampusIds.has(person.campus_id))return new Response("Employee not found",{status:404});
+    const identity=await loadReportIdentity(env.DB,auth.organizationId,person.campus_id);
+    const html=renderReport({identity,layout:"employee",title:report.title,photoId:person.photo_asset_id,
+      facts:[["Joining date",person.joined_on],["Employee name",person.name],["Guardian name",""],["Designation",person.designation]],
+      values:[["Employee no.",person.employee_number],["Department",person.department],["Status",person.status]],
+      content:reportTable(["Employment detail","Value"],[["Employment type",person.employment_type],["Staff category",person.staff_category]])});
+    await env.DB.prepare("INSERT INTO audit_logs(id,organization_id,campus_id,actor_user_id,action,entity_type,entity_id,outcome) VALUES(?1,?2,?3,?4,'report.export','staff',?5,'success')").bind(crypto.randomUUID(),auth.organizationId,person.campus_id,auth.userId,id).run();
+    return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"private, no-store"}});
+  }
   if (key === "fees.statement") {
     if (format !== "json") return Response.json({error:"Select a student to open their statement."},{status:400});
     const matches = await env.DB.prepare(statementSearchSQL).bind(auth.organizationId,campusId,clean(url.searchParams.get("q"),140),offset).all();
@@ -686,23 +707,11 @@ export async function GET(request: Request) {
       { error: "Choose JSON, CSV or print format." },
       { status: 400 },
     );
-  const body = data.rows
-    .map(
-      (row) =>
-        `<tr>${data.columns.map((c) => `<td>${esc(c.type === "money" ? money(row[c.key]) : row[c.key])}</td>`).join("")}</tr>`,
-    )
-    .join("");
-  const schoolHeading = ["the mentor school","دی منٹور سکول"].includes(auth.schoolName.trim().toLowerCase())
-    ? "دی منٹور سکول" : auth.schoolName;
-  const logoQuery = campusId ? "?campusId="+encodeURIComponent(campusId) : "";
-  return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(report.title)}</title><style>@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{margin:0;color:#17202a;font:11px/1.4 Arial,sans-serif}header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:14px;border-bottom:4px solid #7456de}header>div:first-child{display:flex;align-items:center;gap:14px}header img{width:62px;height:70px;object-fit:contain}h1{margin:0;color:#2d2455;font-size:22px}h2{margin:0;font-size:17px;text-align:right}p{margin:3px 0;color:#657080}.meta{text-align:right}table{width:100%;margin-top:18px;border-collapse:collapse}th{padding:9px;background:#21183f;color:#fff;text-align:left}td{padding:8px;border-bottom:1px solid #dfe3ea;vertical-align:top}tr:nth-child(even){background:#f7f5fc}.foot{display:flex;justify-content:space-between;margin-top:16px;color:#687080}button{position:fixed;right:18px;bottom:18px;padding:11px 16px;border:0;border-radius:9px;background:#5b45bd;color:#fff;font-weight:700}@media print{button{display:none}}</style></head><body><header><div><img src="/api/configuration/branding${logoQuery}" alt=""><div><h1>${esc(schoolHeading)}</h1>${schoolHeading!==auth.schoolName?"<p>"+esc(auth.schoolName)+"</p>":""}</div></div><div class="meta"><h2>${esc(report.title)}</h2><p>${report.snapshot ? "Current register" : esc(from)+" to "+esc(to)} · ${data.rows.length} record${data.rows.length === 1 ? "" : "s"}</p></div></header><table><thead><tr>${data.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${body || `<tr><td colspan="${data.columns.length}">No records found for the selected filters.</td></tr>`}</tbody></table><div class="foot"><span>Generated by HAZA-SMS</span><span>${new Date().toLocaleString("en-PK")}</span></div><button onclick="window.print()">Print / Save PDF</button></body></html>`,
-    {
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "private, no-store",
-        "x-frame-options": "DENY",
-      },
-    },
-  );
+  const identity=await loadReportIdentity(env.DB,auth.organizationId,campusId);
+  const rows=data.rows.map(row=>Object.fromEntries(data.columns.map(col=>[col.key,col.type==="money"?reportMoney(row[col.key],identity.currency):row[col.key]])));
+  const values:Array<[string,string]>=[["Records",String(rows.length)]];
+  if(!report.snapshot)values.push(["From",from],["To",to]);
+  const official=["Academics","Assessment","Attendance","Admissions","Timetable"].includes(report.category);
+  const html=registerReport(request,identity,report.title,data.columns.map(c=>[c.key,c.label]),rows,values,official);
+  return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"private, no-store","x-frame-options":"DENY"}});
 }

@@ -1,4 +1,4 @@
-export type InstitutionDetails={awardCaptions?:Record<string,string>;country?:string;registrationNumber?:string;taxNumber?:string;bankName?:string;accountTitle?:string;accountNumber?:string;iban?:string;email?:string;phone?:string;website?:string;useSchoolBank?:boolean;useSchoolContact?:boolean};
+export type InstitutionDetails={whatsapp?:string;awardCaptions?:Record<string,string>;country?:string;registrationNumber?:string;taxNumber?:string;bankName?:string;accountTitle?:string;accountNumber?:string;iban?:string;email?:string;phone?:string;website?:string;useSchoolBank?:boolean;useSchoolContact?:boolean};
 export const campusAssetLabels:Record<string,string> = {
   logo_primary: "Primary logo", logo_secondary: "Secondary logo", report_header: "Report header",
   report_background: "Report card background", principal_signature: "Principal signature",

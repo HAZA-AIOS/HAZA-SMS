@@ -16,6 +16,7 @@ type Report = {
 type Campus = { id: string; name: string };
 type Column = { key: string; label: string; type?: "money" | "date" | "status" };
 type Catalog = {
+  currency:string;
   reports: Report[];
   campuses: Campus[];
   canExport: boolean;
@@ -39,10 +40,10 @@ function queryString(report: Report, campusId: string, from: string, to: string)
   return query;
 }
 
-function display(value: unknown, type?: Column["type"]) {
+function display(value: unknown, type?: Column["type"],currency="") {
   if (value === null || value === undefined || value === "") return "—";
   if (type === "money")
-    return `PKR ${Number(value).toLocaleString("en-PK", { maximumFractionDigits: 2 })}`;
+    return [currency,Number(value).toLocaleString("en-GB",{maximumFractionDigits:2})].filter(Boolean).join(" ");
   return String(value);
 }
 
@@ -207,7 +208,7 @@ export default function ReportsPanel() {
             </header>
 
             <div className="overflow-y-auto p-4 sm:p-5">
-              {selected.key === "fees.statement" ? <StudentStatementFinder campuses={catalog?.campuses ?? []}
+              {["fees.statement","staff.profile"].includes(selected.key) ? <StudentStatementFinder key={selected.key} employee={selected.key==="staff.profile"} canPrint={!!catalog?.canExport} campuses={catalog?.campuses ?? []}
                 allCampuses={!!catalog?.allCampuses} campusId={campusId} onCampus={setCampusId}/> : <>
               <div className="grid gap-3 rounded-xl border border-slate-700 bg-[#0a0c1d] p-4 md:grid-cols-[1.2fr_1fr_1fr_auto] md:items-end">
                 <label className="text-xs font-semibold text-slate-300">Campus<select value={campusId} onChange={(event) => { clearPreview(); setCampusId(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2.5 text-sm text-white">{catalog?.allCampuses && <option value="">All permitted campuses</option>}{catalog?.campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
@@ -229,7 +230,7 @@ export default function ReportsPanel() {
                   <div className="max-h-[48vh] overflow-auto">
                     <table className="w-full min-w-[760px] border-collapse text-left text-sm">
                       <thead className="sticky top-0 z-10 bg-[#27204f] text-xs uppercase tracking-wide text-violet-100"><tr>{result.columns.map((column) => <th key={column.key} className="px-3 py-3 font-bold">{column.label}</th>)}</tr></thead>
-                      <tbody className="divide-y divide-slate-800">{result.rows.map((row, index) => <tr key={index} className="text-slate-300 odd:bg-[#0f1125] even:bg-[#12152b] hover:bg-violet-500/10">{result.columns.map((column) => <td key={column.key} className="whitespace-nowrap px-3 py-2.5">{display(row[column.key], column.type)}</td>)}</tr>)}</tbody>
+                      <tbody className="divide-y divide-slate-800">{result.rows.map((row, index) => <tr key={index} className="text-slate-300 odd:bg-[#0f1125] even:bg-[#12152b] hover:bg-violet-500/10">{result.columns.map((column) => <td key={column.key} className="whitespace-nowrap px-3 py-2.5">{display(row[column.key], column.type,catalog?.currency)}</td>)}</tr>)}</tbody>
                     </table>
                     {!result.rows.length ? <p className="p-10 text-center text-slate-400">No records were found for the selected filters.</p> : null}
                   </div>

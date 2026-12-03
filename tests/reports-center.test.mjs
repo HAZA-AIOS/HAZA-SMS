@@ -39,12 +39,13 @@ test("report catalog covers live school operations", async () => {
   );
   const extra = await read("lib/operational-reports.ts");
   keys.push(...[...extra.matchAll(/\{key:"([a-z.]+)",category:/g)].map(m=>m[1]));
-  assert.equal(keys.length, 34);
+  assert.equal(keys.length, 35);
   assert.equal(new Set(keys).size, keys.length);
   for (const expected of [
     "admissions.list",
     "academics.enrollments",
     "staff.current",
+    "staff.profile",
     "assessment.results",
     "attendance.students",
     "fees.receivables",
@@ -65,9 +66,9 @@ test("reports support secure preview, CSV and printable PDF output", async () =>
   assert.match(panel, /Print \/ Save PDF/);
   assert.match(panel, /max-h-\[48vh\] overflow-auto/);
   assert.match(route, /text\/csv; charset=utf-8/);
-  assert.match(route, /window\.print\(\)/);
-  assert.match(route, /api\/configuration\/branding/);
-  assert.match(route, /دی منٹور سکول/);
+  assert.match(await read("lib/report-layout.ts"), /window\.print\(\)/);
+  assert.match(await read("lib/report-identity.ts"), /api\/configuration\/branding/);
+  assert.doesNotMatch(route, /دی منٹور سکول/);
   assert.match(route, /report\.export/);
 });
 

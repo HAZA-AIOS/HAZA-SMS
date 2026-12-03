@@ -1,8 +1,11 @@
+import {loadReportIdentity} from "../../../../lib/report-identity";
+import {registerReport} from "../../../../lib/register-report";
+import {reportQuery} from "../../../../lib/lms-reports";
 import {env} from 'cloudflare:workers';
 import {authorize,canAccessCampus} from '../../../../lib/authorization';
 import {enforceRateLimit,safeMetadata} from '../../../../lib/security';
 import {reportFilterKeys,type ReportFilters} from '../../../../lib/lms-report-definitions';
-import {assessmentInsights,insightDefinitions,insightTeachingSeed,insightCsv,insightHtml,InsightLimit,type InsightKind} from '../../../../lib/assessment-insights';
+import {assessmentInsights,insightDefinitions,insightTeachingSeed,insightCsv,InsightLimit,type InsightKind} from '../../../../lib/assessment-insights';
 export const dynamic='force-dynamic';
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff'};
 const fail=(error:string,status=400)=>Response.json({error},{status,headers});
@@ -26,7 +29,13 @@ export async function GET(request:Request){
   if(format!=='json'&&total>10000)return fail('Narrow the filters: exports support 10,000 report rows.');
   await env.DB.prepare("INSERT INTO audit_logs(id,organization_id,campus_id,actor_user_id,action,entity_type,outcome,metadata_json) VALUES(?1,?2,?3,?4,?5,'lms_evidence_report','success',?6)").bind(crypto.randomUUID(),a.organizationId,f.campusId||null,a.userId,format==='json'?'learning.evidence.report.view':'learning.evidence.report.export',safeMetadata({report:kind,format,filters:f,rows:total,threshold})).run();
   if(format==='csv')return new Response(insightCsv(kind,data.rows),{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="HAZA-SMS-evidence-'+kind+'.csv"'}});
-  if(format==='print')return new Response(insightHtml(kind,data.rows,a.schoolName,'Generated '+data.generatedAt+' · '+total+' rows · Academic filters: '+JSON.stringify(f)+' · Review threshold '+threshold+'%'),{headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'",'referrer-policy':'no-referrer'}});
+  if(format==='print'){
+    const identity=await loadReportIdentity(env.DB,a.organizationId,f.campusId||null);
+    const scoped=reportQuery(a,f,term);
+    const cls=f.classId?await env.DB.prepare(scoped.cte+" SELECT name FROM scoped_classes LIMIT 1").bind(...scoped.values).first<{name:string}>():null;
+    const definition=insightDefinitions[kind];
+    return new Response(registerReport(request,identity,definition.title,Object.entries(definition.columns),data.rows,[["Records",String(total)],["Review threshold",threshold+"%"]],true,cls?.name||""),{headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'"}});
+  }
   return Response.json({...data,rows:data.rows.slice((page-1)*50,page*50),total,page,pageSize:50,canDraft:a.permissions.has('lms.plan'),teachingSeed:insightTeachingSeed(kind,data.summary)},{headers});
  }catch(error){return fail(error instanceof InsightLimit?error.message:'Evidence report could not be loaded. Narrow the filters or retry.',error instanceof InsightLimit?400:503);}
 }

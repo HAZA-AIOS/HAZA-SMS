@@ -1,7 +1,9 @@
+import {loadReportIdentity} from "../../../../lib/report-identity";
+import {registerReport} from "../../../../lib/register-report";
 import { env } from "cloudflare:workers";
 import { authorize, canAccessCampus } from "../../../../lib/authorization";
 import { enforceRateLimit, safeMetadata } from "../../../../lib/security";
-import { reportDefinitions, reportQuery, reportFilterKeys, reportCsv, reportHtml, type ReportKind, type ReportFilters, type ReportRow } from "../../../../lib/lms-reports";
+import { reportDefinitions, reportQuery, reportFilterKeys, reportCsv, type ReportKind, type ReportFilters, type ReportRow } from "../../../../lib/lms-reports";
 export const dynamic = "force-dynamic";
 const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
 const error = (message: string, status: number) => Response.json({ error: message }, { status, headers });
@@ -52,15 +54,19 @@ export async function GET(request: Request) {
       .bind(crypto.randomUUID(), auth.organizationId, f.campusId || null, auth.userId, exportMode ? "learning.report.export" : "learning.report.view", safeMetadata({ report: kind, format, filters: f, rowCount: rows.results.length, total: total?.total })).run();
     if (format === "csv") return new Response(reportCsv(kind, rows.results), { headers: { ...headers, "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="HAZA-SMS-${kind}.csv"` } });
     if (format === "print") {
-      const names = await env.DB.prepare(`SELECT
-        (SELECT name FROM campuses WHERE organization_id=?1 AND id=?2) campus,
-        (SELECT name FROM academic_years WHERE organization_id=?1 AND id=?3) academic_year,
-        (SELECT name FROM grade_levels WHERE organization_id=?1 AND id=?4) grade,
-        (SELECT name FROM classes WHERE organization_id=?1 AND id=?5) class_name,
-        (SELECT name FROM sections WHERE organization_id=?1 AND id=?6) section,
-        (SELECT name FROM subjects WHERE organization_id=?1 AND id=?7) subject`).bind(auth.organizationId,f.campusId,f.academicYearId,f.gradeId,f.classId,f.sectionId,f.subjectId).first<Record<string,string|null>>();
-      const labels = Object.entries(names || {}).filter(([,value]) => value).map(([key,value]) => `${key.replaceAll("_"," ")}: ${value}`).join(" · ");
-      return new Response(reportHtml(kind, rows.results, auth.schoolName, `${term ? term.name + " · " : ""}${labels || "All authorized academic scopes"}`), { headers: { ...headers, "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'", "referrer-policy": "same-origin" } });
+      const names=await env.DB.prepare(q.cte+` SELECT
+        (SELECT academic_year FROM scoped_classes WHERE academic_year_id=?3 LIMIT 1) AS academic_year,
+        (SELECT grade_name FROM scoped_classes WHERE grade_level_id=?4 LIMIT 1) AS grade,
+        (SELECT name FROM scoped_classes WHERE id=?5 LIMIT 1) AS class_name,
+        (SELECT s.name FROM sections s JOIN scoped_classes c ON c.id=s.class_id WHERE s.organization_id=?1 AND s.id=?6 LIMIT 1) AS section,
+        (SELECT s.name FROM subjects s WHERE s.organization_id=?1 AND s.id=?7 AND EXISTS
+          (SELECT 1 FROM scoped_classes c WHERE (s.campus_id IS NULL OR s.campus_id=c.campus_id))) AS subject`).bind(...q.values).first<Record<string,string|null>>();
+      const identity=await loadReportIdentity(env.DB,auth.organizationId,f.campusId||null);
+      const values:Array<[string,string]>=[["Records",String(rows.results.length)]];
+      if(term)values.push(["Term",term.name]);
+      for(const [field,value] of Object.entries(names||{}))if(value && field!=="campus" && field!=="class_name" && rows.results.length)values.push([field.replaceAll("_"," "),String(value)]);
+      const definition=reportDefinitions[kind];
+      return new Response(registerReport(request,identity,definition.title,Object.entries(definition.columns),rows.results,values,true,names?.class_name||""), { headers: { ...headers, "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'", "referrer-policy": "same-origin" } });
     }
     return Response.json({ report: kind, definition: reportDefinitions[kind], filters: f, rows: rows.results, summary: total, total: Number(total?.total || 0), page, pageSize: size, generatedAt: new Date().toISOString() }, { headers });
   } catch {

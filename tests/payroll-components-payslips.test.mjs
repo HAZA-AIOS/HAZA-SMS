@@ -92,7 +92,8 @@ test("empty approved periods expose recovery and generated payslips are printabl
   assert.match(panel, /View or print payslip/);
   assert.match(route, /authorize\("payroll.view"\)/);
   assert.match(route, /i\.organization_id=\?2/);
-  assert.match(route, /Print \/ Save PDF/);
+  assert.match(route, /layout:\s*"employee"/);
+  assert.match(await read("lib/report-layout.ts"), /Print \/ Save PDF/);
 });
 
 test("payroll workspace provides tabbed balances, payments, advances and deductions", async () => {

@@ -1,3 +1,4 @@
+import {layout,sampleIdentity} from './support/report-print-fixture.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import {setup, load, read} from "./support/assessment-fixture.mjs";
@@ -42,8 +43,8 @@ test("school reports scope family balances, imported arrears and posted invoice 
     assert.equal(run('fees.concessions').length,1);
     assert.equal(db.prepare(statementSearchSQL).all({'1':'org','2':'campus','3':'W1','4':0})[0].id,'withdrawn');
     assert.equal(db.prepare(statementSearchSQL).all({'1':'org','2':'campus2','3':'W1','4':0}).length,0);
-    const print=load(read('lib/student-report-print.ts'),{'./institution-profile':load(read('lib/institution-profile.ts'))});
-    const html=print.studentReportPrint({student_name:'A & B',school_name:'Example',school_email:'example@test.invalid',campus_details:'{"useSchoolContact":false,"email":"campus@test.invalid"}'},'campus','Student Fee Statement',[['Balance','PKR 0']],'<p>Example transaction</p>');
+    const print=load(read('lib/student-report-print.ts'),{'./report-layout':layout});
+    const html=print.studentReportPrint({student_name:'A & B'},sampleIdentity,'Student Fee Statement',[['Balance','PKR 0']],'<p>Example transaction</p>',false);
     assert.match(html,/A &amp; B/);assert.match(html,/campus@test.invalid/);assert.doesNotMatch(html,/example@test.invalid/);
     assert.ok(html.indexOf('aria-label="Statement totals"') < html.indexOf('<h2>Student Fee Statement</h2>'));
     assert.match(html,/counter\(pages\)/);

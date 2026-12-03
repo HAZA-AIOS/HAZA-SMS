@@ -140,7 +140,7 @@ test("student fee ledger and printable statement preserve campus permissions and
   );
   assert.match(statement, /fee\.statement\.print/);
   assert.match(statement, /studentReportPrint/);
-  assert.match(await read("lib/student-report-print.ts"), /api\/configuration\/branding/);
+  assert.match(await read("lib/report-identity.ts"), /api\/configuration\/branding/);
   assert.match(panel, /function StudentLedgerModal/);
   assert.match(panel, /Print complete statement/);
   assert.match(panel, /Print receipt/);
