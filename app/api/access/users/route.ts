@@ -156,7 +156,7 @@ export async function POST(request: Request) {
 
   if (action === "reset_password") {
     if (!target.account_id || !target.username) return Response.json({ error: "Password reset is available only for school-managed accounts." }, { status: 400 });
-    const bulk = await env.DB.prepare("SELECT 1 FROM audit_logs WHERE organization_id=?1 AND entity_id=?2 AND action='account.bulk_create' LIMIT 1").bind(auth.organizationId,target.account_id).first();
+    const bulk = await env.DB.prepare("SELECT 1 FROM audit_logs WHERE organization_id=?1 AND entity_id=?2 AND action IN ('account.bulk_create','account.bulk_first_password') LIMIT 1").bind(auth.organizationId,target.account_id).first();
     if((bulk || target.account_type==="parent")&&!auth.organizationWide)return Response.json({error:"Organization-wide account administration is required to reset these credentials."},{status:403});
     const temporaryPassword = bulk || target.account_type === "parent" ? randomTemporaryPassword() : defaultTemporaryPassword(target.username), password = await derivePassword(temporaryPassword);
     await env.DB.batch([
