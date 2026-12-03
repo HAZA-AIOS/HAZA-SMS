@@ -146,7 +146,7 @@ async function loadPublicContentData(
   };
 }
 
-async function loadAccessData(organizationId: string, canNumberFamilies: boolean): Promise<AccessData> {
+async function loadAccessData(organizationId: string, schoolAccountEditor: boolean): Promise<AccessData> {
   const [
     users,
     roles,
@@ -161,7 +161,7 @@ async function loadAccessData(organizationId: string, canNumberFamilies: boolean
       `SELECT u.id,u.display_name name,CASE WHEN u.email LIKE '%@managed.haza-sms.invalid' THEN '' ELSE u.email END email,om.status,
         r.name roles,r.key role_key,om.id membership_id,mr.role_id,mr.campus_id,c.name campus_name,
         ma.id managed_account_id,ma.username,ma.account_type,ma.must_change_password,
-        EXISTS(SELECT 1 FROM audit_logs a WHERE a.organization_id=om.organization_id AND a.entity_id=ma.id AND a.action='account.bulk_create') random_starter,
+        EXISTS(SELECT 1 FROM audit_logs a WHERE a.organization_id=om.organization_id AND a.entity_id=ma.id AND a.action IN ('account.bulk_create','account.bulk_first_password')) random_starter,
 
         COALESCE(s.admission_number,st.employee_number,f.family_code,g.primary_phone,'') linked_record,
         COALESCE(trim(s.first_name||' '||coalesce(s.last_name,'')),trim(st.first_name||' '||coalesce(st.last_name,'')),trim(g.first_name||' '||coalesce(g.last_name,'')),'') linked_name,
@@ -217,7 +217,8 @@ async function loadAccessData(organizationId: string, canNumberFamilies: boolean
       .first<{ school_code: string }>(),
   ]);
   return {
-    canNumberFamilies,
+    canNumberFamilies: schoolAccountEditor,
+    canIssueFirstPasswords: schoolAccountEditor,
     users: users.results,
     roles: roles.results,
     permissions: permissions.results,

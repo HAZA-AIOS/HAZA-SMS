@@ -3,6 +3,7 @@ import {useRouter} from "next/navigation";
 import {accessSearchMatches,possibleAccessNameMatch} from "../lib/access-search";
 import SearchFirstList from "./SearchFirstList";
 import BulkManagedAccounts from "./BulkManagedAccounts";
+import BulkFirstPasswords from "./BulkFirstPasswords";
 import {useAppDialogs} from "./AppDialogs";
 import { FormEvent, useMemo, useState } from "react";
 import { cn, moduleSurface } from "./ui/TailwindPrimitives";
@@ -16,7 +17,7 @@ type UserRow = {
   linked_record:string|null; linked_name?:string|null; staff_category:string|null; relationship:string|null; related_students:string|null;
 };
 export type AccessData = {
-  users:UserRow[]; canNumberFamilies?:boolean;
+  users:UserRow[]; canNumberFamilies?:boolean; canIssueFirstPasswords?:boolean;
   roles:{id:string;key:string;name:string;scope:string;is_system:number;permission_count:number;permission_codes:string|null}[];
   permissions:{code:string;module:string;action:string;sensitive:number}[];
   campuses:{id:string;name:string;code:string}[];
@@ -47,7 +48,9 @@ function allowedRole(accountType:string, roleKey:string) {
 export default function AccessControlPanel({data}:{data:AccessData}) {
   const dialogs = useAppDialogs();
   const router=useRouter();
-  const [tab,setTab] = useState<"users"|"create"|"bulk"|"roles"|"permissions">("users");
+  const [tab,setTab] = useState<"users"|"create"|"bulk"|"passwords"|"roles"|"permissions">("users");
+  const [passwordsOpened,setPasswordsOpened]=useState(false);
+  const [issuedUsernames,setIssuedUsernames]=useState<Set<string>>(()=>new Set());
   const [category,setCategory] = useState<AccountCategory>("all");
   const [query,setQuery] = useState("");
   const [message,setMessage] = useState("");
@@ -124,13 +127,14 @@ export default function AccessControlPanel({data}:{data:AccessData}) {
 
   return <div className={cn("access-page dashboard-module-page",moduleSurface)}>
     <div className="access-heading"><div><span className="eyebrow">ACCOUNT MANAGEMENT</span><h1>Users, Roles & Permissions</h1><p>Create role-specific access, keep credentials visible to administrators and manage every account safely.</p></div><span className="phase-badge complete">Secure</span></div>
-    <section className="access-notice"><strong>Organization code: {data.schoolCode}</strong><span>Campus-scoped accounts may also sign in with their assigned campus code: {data.campuses.map(campus=>`${campus.name} (${campus.code})`).join(" · ")}.</span><span>Student and staff logins use official record numbers. Family logins use the campus code and a seven-digit number.</span><span>Starter passwords must be changed at first sign-in. For bulk accounts, use the reset action to issue a private temporary password.</span></section>
+    <section className="access-notice"><strong>Organization code: {data.schoolCode}</strong><span>Campus-scoped accounts may also sign in with their assigned campus code: {data.campuses.map(campus=>`${campus.name} (${campus.code})`).join(" · ")}.</span><span>Student and staff logins use official record numbers. Family logins use the campus code and a seven-digit number.</span><span>Starter passwords must be changed at first sign-in. Use First-time passwords to issue passwords by campus, class and account type.</span></section>
     {credentials?<section className="credential-card" role="status"><strong>Starter credentials</strong>{credentials.schoolCode?<span>School code: <b>{credentials.schoolCode}</b></span>:null}{credentials.username?<span>Username: <b>{credentials.username}</b></span>:null}<span>Password: <b className="select-all font-mono">{credentials.temporaryPassword}</b></span><small>Share privately. The account holder must create a new password at first sign-in.</small></section>:null}
     <div className="access-stats"><article><span>👥</span><strong>{data.users.length}</strong><small>Users</small></article><article><span>🛡️</span><strong>{data.roles.length}</strong><small>Roles</small></article><article><span>🔑</span><strong>{data.permissions.length}</strong><small>Permissions</small></article><article><span>🏢</span><strong>{data.campuses.length}</strong><small>Campuses</small></article></div>
-    <div className="access-tabs" role="tablist"><button role="tab" aria-selected={tab==="users"} className={tab==="users"?"active":""} onClick={()=>setTab("users")}>Accounts</button><button role="tab" aria-selected={tab==="create"} className={tab==="create"?"active":""} onClick={()=>{setTab("create");setLinkedRecordId("")}}>Create school account</button><button role="tab" aria-selected={tab==="bulk"} className={tab==="bulk"?"active":""} onClick={()=>setTab("bulk")}>Bulk active accounts</button><button role="tab" aria-selected={tab==="roles"} className={tab==="roles"?"active":""} onClick={()=>setTab("roles")}>Roles</button><button role="tab" aria-selected={tab==="permissions"} className={tab==="permissions"?"active":""} onClick={()=>setTab("permissions")}>Permissions</button></div>
+    <div className="access-tabs" role="tablist"><button role="tab" aria-selected={tab==="users"} className={tab==="users"?"active":""} onClick={()=>setTab("users")}>Accounts</button><button role="tab" aria-selected={tab==="create"} className={tab==="create"?"active":""} onClick={()=>{setTab("create");setLinkedRecordId("")}}>Create school account</button><button role="tab" aria-selected={tab==="bulk"} className={tab==="bulk"?"active":""} onClick={()=>setTab("bulk")}>Bulk active accounts</button>{data.canIssueFirstPasswords&&<button role="tab" aria-selected={tab==="passwords"} className={tab==="passwords"?"active":""} onClick={()=>{setTab("passwords");setPasswordsOpened(true);setCredentials(null);setMessage("");}}>First-time passwords</button>}<button role="tab" aria-selected={tab==="roles"} className={tab==="roles"?"active":""} onClick={()=>setTab("roles")}>Roles</button><button role="tab" aria-selected={tab==="permissions"} className={tab==="permissions"?"active":""} onClick={()=>setTab("permissions")}>Permissions</button></div>
     {message&&<p role="status" className="access-message">{message}</p>}
 
     {tab==="bulk"&&<BulkManagedAccounts/>}
+    {passwordsOpened&&data.canIssueFirstPasswords&&<div hidden={tab!=="passwords"}><BulkFirstPasswords campuses={data.campuses} schoolCode={data.schoolCode} onIssued={names=>setIssuedUsernames(previous=>new Set([...previous,...names]))}/></div>}
     {tab==="users"&&<div className="access-layout" style={{gridTemplateColumns:"minmax(0,1fr)"}}>
       <section className="access-card wide">
         <div className="card-title"><div><h2>Account list</h2><p>Search by real name, username, official ID or related student. Records without a login are labelled separately.</p></div></div>
@@ -141,7 +145,7 @@ export default function AccessControlPanel({data}:{data:AccessData}) {
             <div className="table-row">
               <span><strong>{user.name}</strong><small>{userCategory(user).replace("_"," ")}{user.email?` · ${user.email}`:""}</small></span>
               <span><strong>{user.linked_record||"Email identity"}</strong>{user.linked_name&&user.linked_name!==user.name&&<small>Official name: {user.linked_name}</small>}<small>{user.relationship?`${user.relationship} of ${user.related_students||"no enrolled children"}`:user.staff_category||user.related_students||"School account"}</small></span>
-              <span><strong>{user.username||"Verified email"}</strong><small>{user.username?(user.must_change_password?((user.random_starter||user.account_type==="parent")?"Use the key to issue a first-time password":`Starter: ${user.username}123`):"Password changed by user"):"No school password"}</small></span>
+              <span><strong>{user.username||"Verified email"}</strong><small>{user.username?(user.must_change_password?((user.random_starter||issuedUsernames.has(user.username)||user.account_type==="parent")?"Use the key to issue a first-time password":`Starter: ${user.username}123`):"Password changed by user"):"No school password"}</small></span>
               <span><strong>{user.roles||"No role"}</strong><small>{user.campus_name||"Organization-wide"}</small></span>
               <span className="account-status"><i className={"status-dot "+user.status}/>{user.status}</span>
               <span className="account-actions">
