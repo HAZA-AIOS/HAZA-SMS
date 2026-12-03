@@ -59,12 +59,13 @@ export async function transferDemoGroup(db:D1Database,source:string,user:string,
   function mappings(table:string) {return table==="lms_rubrics"?{...schema[table].parents,grade_level_id:"grade_levels"}:schema[table].parents;}
   const contextNames=Object.keys(contexts);
   for(const name of contextNames) {
-    const reads:string[]=[];
+    const references=new Map<string,string[]>();
     for(const [t,s] of [...Object.keys(schema).map(t=>[t,mappings(t)] as const),...contextNames.map(t=>["ctx_"+t,contexts[t].parents] as const)]){
-      for(const [col,target] of Object.entries(s)) if(target===name) reads.push(`SELECT json_extract(payload,'$.${col}') FROM ${transferBuffer} WHERE ${buffer(t)}`);
+      for(const [col,target] of Object.entries(s)) if(target===name)references.set(col,[...(references.get(col)??[]),t]);
     }
+    const reads=[...references].map(([col,tables])=>`SELECT json_extract(payload,'$.${col}') FROM ${transferBuffer} WHERE run=${run} AND entity IN (${tables.map(literal)})`);
     const c=contexts[name];
-    commands(`INSERT INTO ${transferBuffer}(run,entity,source_row,record_id,payload) SELECT ${run},'ctx_${name}',s.rowid,s.id,${json(Object.keys(c.parents))} FROM ${q(name)} s WHERE s.organization_id=${src} AND s.id NOT IN ${ids(name)} AND s.id IN (${reads.join(" UNION ALL ")})`);
+    commands(`INSERT INTO ${transferBuffer}(run,entity,source_row,record_id,payload) SELECT ${run},'ctx_${name}',s.rowid,s.id,${json(Object.keys(c.parents))} FROM ${q(name)} s WHERE s.organization_id=${src} AND s.id NOT IN ${ids(name)} AND (${reads.map(query=>"s.id IN ("+query+")").join(" OR ")})`);
   }
 
   // Protect real dependents, including foreign keys declared by modules outside Learning.
@@ -78,7 +79,7 @@ export async function transferDemoGroup(db:D1Database,source:string,user:string,
     blockers.push({table,field:col,sql:`EXISTS(SELECT 1 FROM ${q(table)} s WHERE s.rowid IN ${rowset(table)} AND s.${q(col)} IS NOT NULL ${valid.map(v=>'AND s.'+q(col)+' NOT IN '+v).join(' ')})`});
   }
   const checkStart=queries.length;
-  for(let i=0;i<blockers.length;i+=16)commands(blockers.slice(i,i+16).map(b=>`SELECT ${literal(b.table+'.'+b.field)} AS dependency WHERE ${b.sql}`).join(" UNION ALL "));
+  for(let i=0;i<blockers.length;i+=4)commands(blockers.slice(i,i+4).map(b=>`SELECT ${literal(b.table+'.'+b.field)} AS dependency WHERE ${b.sql}`).join(" UNION ALL "));
   const countAt=queries.length;
   commands(`SELECT entity,COUNT(*) AS n FROM ${transferBuffer} WHERE run=${run} GROUP BY entity`);
   const backupAt=queries.length;
