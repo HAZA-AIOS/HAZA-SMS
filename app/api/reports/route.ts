@@ -2,6 +2,9 @@ import { env } from "cloudflare:workers";
 import { authorize } from "../../../lib/authorization";
 import { safeMetadata } from "../../../lib/security";
 
+import { operationalReports } from "../../../lib/operational-reports";
+import { statementSearchSQL } from "../../../lib/student-statement-search";
+
 export const dynamic = "force-dynamic";
 type ReportMeta = {
   key: string;
@@ -10,6 +13,7 @@ type ReportMeta = {
   description: string;
   icon: string;
   permission: string;
+  snapshot?: boolean;
 };
 type Column = {
   key: string;
@@ -235,6 +239,11 @@ const reports: ReportMeta[] = [
     icon: "📢",
     permission: "communications.view",
   },
+  ...operationalReports.map(({ key, category, title, description, icon, permission, snapshot }) =>
+    ({ key, category, title, description, icon, permission, snapshot })),
+  { key: "fees.statement", category: "Fee & Finance", title: "Student Fee Statement",
+    description: "Find a student and open their complete printable statement, including historical ledger entries, invoices and receipts.",
+    icon: "📄", permission: "fees.print", snapshot: true },
 ];
 const iso = /^\d{4}-\d{2}-\d{2}$/;
 const clean = (v: string | null, n = 80) => (v ?? "").trim().slice(0, n);
@@ -255,6 +264,7 @@ async function runReport(
   campusId: string,
   from: string,
   to: string,
+  offset: number | null,
 ) {
   const bind = [organizationId, campusId, from, to] as const;
   let columns: Column[] = [],
@@ -557,17 +567,21 @@ async function runReport(
       ];
       sql = `SELECT a.title,coalesce(c.name,'All campuses') campus,a.audience,a.priority,a.status,CASE WHEN a.published_at IS NULL THEN '—' ELSE datetime(a.published_at/1000,'unixepoch') END published,CASE WHEN a.expires_at IS NULL THEN '—' ELSE datetime(a.expires_at/1000,'unixepoch') END expires FROM communication_announcements a LEFT JOIN campuses c ON c.id=a.campus_id WHERE a.organization_id=?1 AND (?2='' OR a.campus_id IS NULL OR a.campus_id=?2) AND date(a.created_at/1000,'unixepoch') BETWEEN ?3 AND ?4 ORDER BY a.created_at DESC`;
       break;
-    default:
-      throw new Error("Unknown report");
+    default: {
+      const definition = operationalReports.find(r => r.key === key);
+      if (!definition) throw new Error("Unknown report");
+      columns = definition.columns;
+      sql = definition.sql;
+    }
   }
   const usedBindings = (sql.match(/\?[1-4]/g) ?? []).map((value) =>
     Number(value.slice(1)),
   );
   const bindingCount = usedBindings.length ? Math.max(...usedBindings) : 0;
-  const result = await env.DB.prepare(`${sql} LIMIT 1000`)
+  const result = await env.DB.prepare(sql + (offset === null ? "" : ` LIMIT 101 OFFSET ${offset}`))
     .bind(...bind.slice(0, bindingCount))
     .all<Record<string, unknown>>();
-  return { columns, rows: result.results };
+  return { columns, rows: offset === null ? result.results : result.results.slice(0,100), hasMore: offset !== null && result.results.length>100 };
 }
 
 export async function GET(request: Request) {
@@ -577,12 +591,13 @@ export async function GET(request: Request) {
   const auth = await authorize(
     key && format !== "json" ? "reports.export" : "reports.view",
   );
-  if (!auth)
+  if (!auth || auth.personalParent || auth.personalStudent)
     return Response.json(
       { error: "You do not have permission to access reports." },
       { status: 403 },
     );
   const available = reports.filter((r) => auth.permissions.has(r.permission));
+  const campuses = auth.campuses.filter(c => auth.organizationWide || c.id === auth.activeCampusId);
   if (!key) {
     const years = await env.DB.prepare(
       "SELECT id,name,is_current FROM academic_years WHERE organization_id=?1 ORDER BY starts_on DESC",
@@ -592,7 +607,9 @@ export async function GET(request: Request) {
     return Response.json(
       {
         reports: available,
-        campuses: auth.campuses,
+        campuses,
+        defaultCampusId: auth.activeCampusId,
+        allCampuses: auth.organizationWide,
         academicYears: years.results,
         canExport: auth.permissions.has("reports.export"),
       },
@@ -609,8 +626,17 @@ export async function GET(request: Request) {
   const campusId = auth.organizationWide
     ? requestedCampus
     : (auth.activeCampusId ?? "");
+  if (!auth.organizationWide && (!campusId || (requestedCampus && requestedCampus !== campusId))) return Response.json({error:"Campus access denied."},{status:403});
   if (campusId && !auth.allowedCampusIds.has(campusId))
     return Response.json({ error: "Campus access denied." }, { status: 403 });
+  const offsetParam = Number(url.searchParams.get("offset") || 0);
+  const offset = Number.isSafeInteger(offsetParam) && offsetParam >= 0 ? offsetParam : 0;
+  if (key === "fees.statement") {
+    if (format !== "json") return Response.json({error:"Select a student to open their statement."},{status:400});
+    const matches = await env.DB.prepare(statementSearchSQL).bind(auth.organizationId,campusId,clean(url.searchParams.get("q"),140),offset).all();
+    return Response.json({students:matches.results.slice(0,25),hasMore:matches.results.length>25},
+      {headers:{"cache-control":"private, no-store"}});
+  }
   const today = new Date().toISOString().slice(0, 10),
     from = iso.test(url.searchParams.get("from") ?? "")
       ? url.searchParams.get("from")!
@@ -618,12 +644,12 @@ export async function GET(request: Request) {
     to = iso.test(url.searchParams.get("to") ?? "")
       ? url.searchParams.get("to")!
       : today;
-  if (to < from)
+  if (!report.snapshot && to < from)
     return Response.json(
       { error: "The end date must not be before the start date." },
       { status: 400 },
     );
-  const data = await runReport(key, auth.organizationId, campusId, from, to);
+  const data = await runReport(key, auth.organizationId, campusId, from, to, format === "json" ? offset : null);
   if (format === "json")
     return Response.json(
       { report, filters: { campusId, from, to }, ...data },
@@ -667,8 +693,11 @@ export async function GET(request: Request) {
         `<tr>${data.columns.map((c) => `<td>${esc(c.type === "money" ? money(row[c.key]) : row[c.key])}</td>`).join("")}</tr>`,
     )
     .join("");
+  const schoolHeading = ["the mentor school","دی منٹور سکول"].includes(auth.schoolName.trim().toLowerCase())
+    ? "دی منٹور سکول" : auth.schoolName;
+  const logoQuery = campusId ? "?campusId="+encodeURIComponent(campusId) : "";
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(report.title)}</title><style>@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{margin:0;color:#17202a;font:11px/1.4 Arial,sans-serif}header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:14px;border-bottom:4px solid #7456de}header>div:first-child{display:flex;align-items:center;gap:14px}header img{width:62px;height:70px;object-fit:contain}h1{margin:0;color:#2d2455;font-size:22px}h2{margin:0;font-size:17px;text-align:right}p{margin:3px 0;color:#657080}.meta{text-align:right}table{width:100%;margin-top:18px;border-collapse:collapse}th{padding:9px;background:#21183f;color:#fff;text-align:left}td{padding:8px;border-bottom:1px solid #dfe3ea;vertical-align:top}tr:nth-child(even){background:#f7f5fc}.foot{display:flex;justify-content:space-between;margin-top:16px;color:#687080}button{position:fixed;right:18px;bottom:18px;padding:11px 16px;border:0;border-radius:9px;background:#5b45bd;color:#fff;font-weight:700}@media print{button{display:none}}</style></head><body><header><div><img src="/tms-original-logo-transparent.png" alt=""><div><h1>دی منٹور سکول</h1><p>${esc(auth.schoolName)}</p></div></div><div class="meta"><h2>${esc(report.title)}</h2><p>${esc(from)} to ${esc(to)} · ${data.rows.length} record${data.rows.length === 1 ? "" : "s"}</p></div></header><table><thead><tr>${data.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${body || `<tr><td colspan="${data.columns.length}">No records found for the selected filters.</td></tr>`}</tbody></table><div class="foot"><span>Generated by HAZA-SMS</span><span>${new Date().toLocaleString("en-PK")}</span></div><button onclick="window.print()">Print / Save PDF</button></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(report.title)}</title><style>@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{margin:0;color:#17202a;font:11px/1.4 Arial,sans-serif}header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:14px;border-bottom:4px solid #7456de}header>div:first-child{display:flex;align-items:center;gap:14px}header img{width:62px;height:70px;object-fit:contain}h1{margin:0;color:#2d2455;font-size:22px}h2{margin:0;font-size:17px;text-align:right}p{margin:3px 0;color:#657080}.meta{text-align:right}table{width:100%;margin-top:18px;border-collapse:collapse}th{padding:9px;background:#21183f;color:#fff;text-align:left}td{padding:8px;border-bottom:1px solid #dfe3ea;vertical-align:top}tr:nth-child(even){background:#f7f5fc}.foot{display:flex;justify-content:space-between;margin-top:16px;color:#687080}button{position:fixed;right:18px;bottom:18px;padding:11px 16px;border:0;border-radius:9px;background:#5b45bd;color:#fff;font-weight:700}@media print{button{display:none}}</style></head><body><header><div><img src="/api/configuration/branding${logoQuery}" alt=""><div><h1>${esc(schoolHeading)}</h1>${schoolHeading!==auth.schoolName?"<p>"+esc(auth.schoolName)+"</p>":""}</div></div><div class="meta"><h2>${esc(report.title)}</h2><p>${report.snapshot ? "Current register" : esc(from)+" to "+esc(to)} · ${data.rows.length} record${data.rows.length === 1 ? "" : "s"}</p></div></header><table><thead><tr>${data.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${body || `<tr><td colspan="${data.columns.length}">No records found for the selected filters.</td></tr>`}</tbody></table><div class="foot"><span>Generated by HAZA-SMS</span><span>${new Date().toLocaleString("en-PK")}</span></div><button onclick="window.print()">Print / Save PDF</button></body></html>`,
     {
       headers: {
         "content-type": "text/html; charset=utf-8",

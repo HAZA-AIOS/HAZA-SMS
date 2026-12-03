@@ -37,7 +37,10 @@ test("report catalog covers live school operations", async () => {
   const keys = [...catalog.matchAll(/key:\s*"([a-z.]+)"/g)].map(
     (match) => match[1],
   );
-  assert.equal(keys.length, 27);
+  const extra = await read("lib/operational-reports.ts");
+  keys.push(...[...extra.matchAll(/\{key:"([a-z.]+)",category:/g)].map(m=>m[1]));
+  assert.equal(keys.length, 34);
+  assert.equal(new Set(keys).size, keys.length);
   for (const expected of [
     "admissions.list",
     "academics.enrollments",
@@ -63,7 +66,7 @@ test("reports support secure preview, CSV and printable PDF output", async () =>
   assert.match(panel, /max-h-\[48vh\] overflow-auto/);
   assert.match(route, /text\/csv; charset=utf-8/);
   assert.match(route, /window\.print\(\)/);
-  assert.match(route, /tms-original-logo-transparent\.png/);
+  assert.match(route, /api\/configuration\/branding/);
   assert.match(route, /دی منٹور سکول/);
   assert.match(route, /report\.export/);
 });

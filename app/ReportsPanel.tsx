@@ -2,12 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import StudentStatementFinder from "./StudentStatementFinder";
+import "./styles/report-finder.css";
+
 type Report = {
   key: string;
   category: string;
   title: string;
   description: string;
   icon: string;
+  snapshot?:boolean;
 };
 type Campus = { id: string; name: string };
 type Column = { key: string; label: string; type?: "money" | "date" | "status" };
@@ -15,12 +19,15 @@ type Catalog = {
   reports: Report[];
   campuses: Campus[];
   canExport: boolean;
+  defaultCampusId?:string;
+  allCampuses:boolean;
 };
 type Result = {
   report: Report;
   columns: Column[];
   rows: Array<Record<string, unknown>>;
   error?: string;
+  hasMore?:boolean;
 };
 
 const today = new Date().toISOString().slice(0, 10);
@@ -51,13 +58,20 @@ export default function ReportsPanel() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
+  const [offset,setOffset] = useState(0);
+
   useEffect(() => {
     let active = true;
     fetch("/api/reports", { cache: "no-store" })
       .then(async (response) => {
         const body = (await response.json()) as Catalog & { error?: string };
         if (!response.ok) throw new Error(body.error || "Reports could not be loaded.");
-        if (active) setCatalog(body);
+        if (active) {
+          setCatalog(body);
+          setCampusId(body.defaultCampusId || (body.allCampuses ? "" : body.campuses[0]?.id || ""));
+          const requested = new URLSearchParams(window.location.search).get("report");
+          if (requested) setSelected(body.reports.find(r => r.key === requested) ?? null);
+        }
       })
       .catch((error: Error) => active && setMessage(error.message));
     return () => {
@@ -87,6 +101,7 @@ export default function ReportsPanel() {
   }, [selected]);
 
   function clearPreview() {
+    setOffset(0);
     pendingReport.current?.abort();
     pendingReport.current = null;
     setBusy(false);
@@ -100,19 +115,22 @@ export default function ReportsPanel() {
     setSelected(report);
   }
 
-  async function runReport() {
+  async function runReport(start = 0) {
     if (!selected) return;
     clearPreview();
     const controller = new AbortController();
     pendingReport.current = controller;
     setBusy(true);
     try {
-      const response = await fetch(`/api/reports?${queryString(selected, campusId, from, to)}`, {
+      const params = queryString(selected,campusId,from,to);
+      params.set("offset",String(start));
+      const response = await fetch(`/api/reports?${params}`, {
         cache: "no-store", signal: controller.signal,
       });
       const body = (await response.json()) as Result;
       if (controller.signal.aborted) return;
       if (!response.ok) throw new Error(body.error || "The report could not be generated.");
+      setOffset(start);
       setResult(body);
     } catch (error) {
       if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "The report could not be loaded. Try again.");
@@ -189,18 +207,25 @@ export default function ReportsPanel() {
             </header>
 
             <div className="overflow-y-auto p-4 sm:p-5">
+              {selected.key === "fees.statement" ? <StudentStatementFinder campuses={catalog?.campuses ?? []}
+                allCampuses={!!catalog?.allCampuses} campusId={campusId} onCampus={setCampusId}/> : <>
               <div className="grid gap-3 rounded-xl border border-slate-700 bg-[#0a0c1d] p-4 md:grid-cols-[1.2fr_1fr_1fr_auto] md:items-end">
-                <label className="text-xs font-semibold text-slate-300">Campus<select value={campusId} onChange={(event) => { clearPreview(); setCampusId(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2.5 text-sm text-white"><option value="">All permitted campuses</option>{catalog?.campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
-                <label className="text-xs font-semibold text-slate-300">From<input type="date" value={from} onChange={(event) => { clearPreview(); setFrom(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2 text-sm text-white" /></label>
+                <label className="text-xs font-semibold text-slate-300">Campus<select value={campusId} onChange={(event) => { clearPreview(); setCampusId(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2.5 text-sm text-white">{catalog?.allCampuses && <option value="">All permitted campuses</option>}{catalog?.campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
+                {!selected.snapshot && <><label className="text-xs font-semibold text-slate-300">From<input type="date" value={from} onChange={(event) => { clearPreview(); setFrom(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2 text-sm text-white" /></label>
                 <label className="text-xs font-semibold text-slate-300">To<input type="date" value={to} onChange={(event) => { clearPreview(); setTo(event.target.value); }} className="mt-1 block w-full rounded-lg border border-slate-700 bg-[#15182e] px-3 py-2 text-sm text-white" /></label>
-                <button type="button" disabled={busy} onClick={runReport} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? "Running…" : "Run report"}</button>
+                </>}
+                <button type="button" disabled={busy} onClick={() => runReport()} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? "Running…" : "Run report"}</button>
               </div>
 
               {message ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">{message}</p> : null}
               {!result && !busy ? <div className="mt-4 rounded-xl border border-dashed border-slate-700 p-10 text-center"><p className="text-3xl">📑</p><h3 className="mt-2 font-bold text-white">Choose filters and run the report</h3><p className="mt-1 text-sm text-slate-400">Only records allowed by your role and campus scope will be included.</p></div> : null}
               {result ? (
                 <div className="mt-4 overflow-hidden rounded-xl border border-slate-700">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 bg-[#15182e] px-4 py-3"><p className="text-sm text-slate-300"><strong className="text-white">{result.rows.length}</strong> record{result.rows.length === 1 ? "" : "s"} found</p>{catalog?.canExport ? <div className="flex gap-2"><a href={exportUrl("csv")} className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-600">Download CSV</a><a href={exportUrl("print")} target="_blank" rel="noreferrer" className="rounded-lg bg-sky-700 px-3 py-2 text-xs font-bold text-white hover:bg-sky-600">Print / Save PDF</a></div> : null}</div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 bg-[#15182e] px-4 py-3"><p className="text-sm text-slate-300">{result.rows.length ? <>Records <strong>{offset+1}–{offset+result.rows.length}</strong>{result.hasMore ? " · More available" : ""}</> : "0 records"}</p>{catalog?.canExport ? <div className="flex gap-2"><a href={exportUrl("csv")} className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-600">Download CSV</a><a href={exportUrl("print")} target="_blank" rel="noreferrer" className="rounded-lg bg-sky-700 px-3 py-2 text-xs font-bold text-white hover:bg-sky-600">Print / Save PDF</a></div> : null}</div>
+                  {(offset>0 || result.hasMore) && <nav className="report-pages" aria-label="Report pages">
+                    <button disabled={offset===0} onClick={()=>void runReport(Math.max(0,offset-100))}>Previous</button>
+                    <span>Page {offset/100+1}</span><button disabled={!result.hasMore} onClick={()=>void runReport(offset+100)}>Next</button>
+                  </nav>}
                   <div className="max-h-[48vh] overflow-auto">
                     <table className="w-full min-w-[760px] border-collapse text-left text-sm">
                       <thead className="sticky top-0 z-10 bg-[#27204f] text-xs uppercase tracking-wide text-violet-100"><tr>{result.columns.map((column) => <th key={column.key} className="px-3 py-3 font-bold">{column.label}</th>)}</tr></thead>
@@ -209,7 +234,7 @@ export default function ReportsPanel() {
                     {!result.rows.length ? <p className="p-10 text-center text-slate-400">No records were found for the selected filters.</p> : null}
                   </div>
                 </div>
-              ) : null}
+              ) : null}</>}
             </div>
           </div>
         </dialog>
