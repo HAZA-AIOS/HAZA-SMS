@@ -7,7 +7,7 @@ type Table = {cols:string[]; parents:Record<string,string>; children:Record<stri
 const schema:Record<string,Table> = registry;
 const literal = (v:string) => "'" + v.replaceAll("'", "''") + "'";
 const locked = ["lms_badge_events","lms_certificate_events","lms_certificates","lms_badge_awards","lms_mastery_pathway_assessments","lms_mastery_pathways","lms_question_versions","lms_assessment_versions"];
-const derived = new Set(["families","student_guardians","enrollment_events","managed_accounts","organization_memberships","campus_memberships","membership_roles","managed_account_sessions","lms_badge_awards","lms_badge_events","lms_certificates","lms_certificate_events","assignment_objectives","assignment_rubrics","lms_assessment_questions","lms_mastery_pathway_assessments","lms_mastery_finalizations"]);
+const derived = new Set(["lms_assessment_attempts","lms_assessment_responses","lms_attempt_questions","lms_attempt_adjustments","lms_mastery_voids","families","student_guardians","enrollment_events","managed_accounts","organization_memberships","campus_memberships","membership_roles","managed_account_sessions","lms_badge_awards","lms_badge_events","lms_certificates","lms_certificate_events","assignment_objectives","assignment_rubrics","lms_assessment_questions","lms_mastery_pathway_assessments","lms_mastery_finalizations"]);
 const contexts:Record<string,{fields:string[];parents:Record<string,string>}> = {
   sections:{fields:["name","code"],parents:{class_id:"classes",campus_id:"campuses"}},
   classes:{fields:["name","code","sort_order"],parents:{campus_id:"campuses",grade_level_id:"grade_levels",academic_year_id:"academic_years"}},
@@ -43,6 +43,11 @@ export async function transferDemoGroup(db:D1Database,source:string,user:string,
   const belongs=(col:string,t:string)=>`s.${q(col)} IN ${ids(t)}`;
   // Join rows are fictional only when every participant is fictional.
   for(const [table,links] of Object.entries({
+    lms_assessment_attempts:{student_id:"students",assessment_id:"lms_assessments"},
+    lms_assessment_responses:{attempt_id:"lms_assessment_attempts",question_id:"lms_questions"},
+    lms_attempt_questions:{attempt_id:"lms_assessment_attempts",question_id:"lms_questions"},
+    lms_attempt_adjustments:{attempt_id:"lms_assessment_attempts"},
+    lms_mastery_voids:{attempt_id:"lms_assessment_attempts"},
     student_guardians:{student_id:"students",guardian_id:"guardians"},assignment_objectives:{assignment_id:"assignments",objective_id:"learning_objectives"},
     assignment_rubrics:{assignment_id:"assignments",rubric_id:"lms_rubrics"},lms_assessment_questions:{assessment_id:"lms_assessments",question_id:"lms_questions"},
     lms_mastery_pathway_assessments:{pathway_id:"lms_mastery_pathways",assessment_id:"lms_assessments"},

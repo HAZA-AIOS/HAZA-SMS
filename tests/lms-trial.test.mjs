@@ -91,6 +91,9 @@ test('demo transfer protects real references and moves fictional history once', 
   });
   sql.exec("INSERT INTO roles(id,organization_id,key,name) VALUES('owner','org','super_administrator','Owner'); INSERT INTO organization_memberships(id,organization_id,user_id) VALUES('membership','org','admin'); INSERT INTO membership_roles(membership_id,role_id) VALUES('membership','owner');");
   await trial.createLearningTrial(db,'org','admin','campus',roles);
+  sql.prepare("INSERT INTO lms_assessment_attempts(id,organization_id,assessment_id,student_id,started_at,status) VALUES('runtime-attempt','org',?,?,1000,'graded')").run(trialId('open-practice'),trialId('student'));
+  sql.prepare("INSERT INTO lms_attempt_questions(organization_id,attempt_id,question_id,position,section_no) VALUES('org','runtime-attempt',?,0,1)").run(trialId('question'));
+  sql.exec("INSERT INTO lms_mastery_voids(organization_id,attempt_id,reason,voided_by,voided_at) VALUES('org','runtime-attempt','Demo exercise','admin',2001)");
   const transfer=apply=>transferDemoGroup(db,'org','admin','membership','learning',apply);
   const preview=await transfer(false);
   assert.deepEqual(preview.blockers,[]);assert.equal(preview.needsBackup,true);
@@ -100,7 +103,11 @@ test('demo transfer protects real references and moves fictional history once', 
   sql.prepare("INSERT INTO enrollments(id,student_id,organization_id,academic_year_id,campus_id,class_id) VALUES('real-enrollment','real','org',?,'campus',?)").run(trialId('year'),trialId('class'));
   assert.ok((await transfer(false)).blockers.includes('enrollments.class_id'));await assert.rejects(transfer(true));
   sql.exec("DELETE FROM enrollments WHERE id='real-enrollment'");
+  sql.prepare("INSERT INTO lms_assessment_attempts(id,organization_id,assessment_id,student_id,started_at,status) VALUES('school-attempt','org',?,'real',1000,'graded')").run(trialId('open-practice'));
+  assert.ok((await transfer(false)).blockers.includes('lms_assessment_attempts.assessment_id'));
+  await assert.rejects(transfer(true));sql.exec("DELETE FROM lms_assessment_attempts WHERE id='school-attempt'");
   const moved=await transfer(true);
+  assert.equal(moved.counts.lms_attempt_questions,1);assert.equal(moved.counts.lms_mastery_voids,1);
   assert.equal(moved.counts.students,1);assert.equal(moved.counts.lms_certificates,1);
   assert.equal(sql.prepare("SELECT organization_id FROM students WHERE id='real'").get().organization_id,'org');
   assert.equal(sql.prepare("SELECT COUNT(*) n FROM organization_memberships WHERE organization_id=? AND status='suspended'").get(school.demoSchoolId).n,3);
