@@ -8,7 +8,7 @@ async function context(request:Request){
  const p=new URL(request.url).searchParams,kind=p.get('kind'),reference=(p.get('reference')||'').trim().toUpperCase();
  if(!['student','staff'].includes(kind||'')||!reference||reference.length>40)return {error:Response.json({error:'Choose a person type and exact official number.'},{status:400})};
  if(!auth.permissions.has(kind==='staff'?'staff.financial':'fees.view'))return {error:Response.json({error:'Financial history permission is required.'},{status:403})};
- const person=await personFor(env.DB,auth.organizationId,kind as 'student'|'staff',reference);if(!person)return {error:Response.json({error:'Official number not found.'},{status:404})};
+ const person=await personFor(env.DB,auth.organizationId,kind as 'student'|'staff',reference);if(!person || (auth.activeCampusId && person.campus_id!==auth.activeCampusId))return {error:Response.json({error:'Official number not found.'},{status:404})};
  const denied=await requireCampusAccess(auth,person.campus_id,'migration.post');if(denied)return {error:denied};
  const batches=await pendingHistory(env.DB,auth.organizationId,kind as 'student'|'staff',reference);
  return {auth,person,batches,kind:kind as 'student'|'staff'};

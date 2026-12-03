@@ -1177,7 +1177,7 @@ function StudentLedgerModal({
           <footer>
             {canPrint && (
               <a
-                href={`/api/fees/students/${student.id}/statement`}
+                href={`/api/fees/students/${student.id}/statement?campusId=${encodeURIComponent(String(student.statement_campus_id||""))}`}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -1282,13 +1282,13 @@ export default function FeesPanel({
     }catch(error){setMessage(error instanceof Error?error.message:"Could not complete the copy.");}
     finally{setCopyBusy(false);}
   };
-  const openLedger = async (studentId: string) => {
+  const openLedger = async (studentId: string, campusId = "") => {
     setLedger(null);
     setLedgerOpen(true);
     setLedgerLoading(true);
     try {
       const response = await fetch(
-          `/api/fees?studentId=${encodeURIComponent(studentId)}`,
+          `/api/fees?studentId=${encodeURIComponent(studentId)}&campusId=${encodeURIComponent(campusId)}`,
           { cache: "no-store" },
         ),
         result = await readJson<LedgerData & { error?: string }>(response);
@@ -1681,12 +1681,12 @@ export default function FeesPanel({
         <div>
           <h1>Cash, bank and financial governance</h1>
           <p>
-            All-time posted totals for {currentCampus?.name || "the selected campus"}.
+            All-time posted totals for {currentCampus?.name || "all campuses"}.
             Use expense reports for date-filtered reporting.
           </p>
         </div>
         <span className="phase-badge complete">
-          {`All-time · ${currentCampus?.name || "Campus"}`}
+          {`All-time · ${currentCampus?.name || "All campuses"}`}
         </span>
       </div>
       <section className="fee-summary">
@@ -2033,7 +2033,7 @@ export default function FeesPanel({
                       {tab === "statements" && data.canPrint ? (
                         <a
                           className="fee-icon-action"
-                          href={`/api/fees/students/${row.id}/statement`}
+                          href={`/api/fees/students/${row.id}/statement?campusId=${encodeURIComponent(String(row.statement_campus_id || data.campusId))}`}
                           target="_blank"
                           rel="noreferrer"
                           title="View statement"
@@ -2045,7 +2045,7 @@ export default function FeesPanel({
                         <button
                           type="button"
                           className="fee-icon-action"
-                          onClick={() => void openLedger(row.id)}
+                          onClick={() => void openLedger(row.id,String(row.statement_campus_id || data.campusId))}
                           title="View complete fee ledger"
                           aria-label="View complete fee ledger"
                         >
@@ -2082,7 +2082,7 @@ export default function FeesPanel({
                       {tab === "balances" && data.canPrint && (
                         <a
                           className="fee-icon-action"
-                          href={`/api/fees/students/${row.id}/statement`}
+                          href={`/api/fees/students/${row.id}/statement?campusId=${encodeURIComponent(String(row.statement_campus_id || data.campusId))}`}
                           target="_blank"
                           rel="noreferrer"
                           title="Print fee statement"
@@ -2158,7 +2158,7 @@ export default function FeesPanel({
                       <button
                         type="button"
                         title="View student ledger"
-                        onClick={() => void openLedger(String(v.student_id))}
+                        onClick={() => void openLedger(String(v.student_id),String(v.campus_id||data.campusId))}
                       >
                         👁
                       </button>
@@ -2312,6 +2312,7 @@ export default function FeesPanel({
                     Select campus
                     <select name="campusId" value={voucherCampusId} onChange={(event) => setVoucherCampusId(event.target.value)} required>
                       <option value="">Choose a campus</option>
+                      {!data.campusId&&<option value="">Select campus</option>}
                       {data.campuses.map((campus) => <option key={campus.id} value={campus.id}>{String(campus.name)}</option>)}
                     </select>
                   </label>

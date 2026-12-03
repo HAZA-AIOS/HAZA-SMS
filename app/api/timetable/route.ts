@@ -54,15 +54,14 @@ export async function GET() {
       { error: "You do not have permission to view the timetable." },
       { status: 403 },
     );
-  const campusId = auth.activeCampusId ?? auth.campuses[0]?.id;
-  if (!campusId)
-    return Response.json(
-      { error: "Create an active campus first." },
-      { status: 400 },
-    );
-  const denied = await requireCampusAccess(auth, campusId, "timetable.view");
-  if (denied) return denied;
-  if(auth.permissions.has("timetable.manage"))await seedSchedules(auth.organizationId, campusId);
+  const campusId = auth.activeCampusId || "";
+  const visibleCampusIds = campusId ? [campusId] : [...auth.allowedCampusIds];
+  const campusScope = JSON.stringify(visibleCampusIds);
+  if (campusId) {
+    const denied = await requireCampusAccess(auth, campusId, "timetable.view");
+    if (denied) return denied;
+  }
+  if(campusId && auth.permissions.has("timetable.manage"))await seedSchedules(auth.organizationId, campusId);
   const [
     schedules,
     periods,
@@ -77,19 +76,19 @@ export async function GET() {
     roomConflicts,
   ] = await Promise.all([
     env.DB.prepare(
-      "SELECT * FROM school_schedules WHERE organization_id=?1 AND campus_id=?2 AND status='active' ORDER BY season DESC",
+      "SELECT s.*,c.name campus_name FROM school_schedules s JOIN campuses c ON c.id=s.campus_id AND c.organization_id=s.organization_id WHERE s.organization_id=?1 AND s.campus_id IN (SELECT value FROM json_each(?2)) AND s.status='active' ORDER BY c.is_main DESC,c.name,s.season DESC",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT p.*,s.name schedule_name,s.season FROM timetable_periods p JOIN school_schedules s ON s.id=p.schedule_id WHERE p.organization_id=?1 AND p.campus_id=?2 AND p.status='active' ORDER BY s.season DESC,p.period_number",
+      "SELECT p.*,s.name schedule_name,s.season FROM timetable_periods p JOIN school_schedules s ON s.id=p.schedule_id WHERE p.organization_id=?1 AND p.campus_id IN (SELECT value FROM json_each(?2)) AND p.status='active' ORDER BY s.season DESC,p.period_number",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT e.*,cl.name class_name,se.name section_name,s.name subject_name,s.color,st.first_name||' '||coalesce(st.last_name,'') teacher_name,p.name period_name,p.starts_at,p.ends_at FROM timetable_entries e JOIN classes cl ON cl.id=e.class_id LEFT JOIN sections se ON se.id=e.section_id LEFT JOIN subjects s ON s.id=e.subject_id LEFT JOIN staff st ON st.id=e.staff_id JOIN timetable_periods p ON p.id=e.period_id WHERE e.organization_id=?1 AND e.campus_id=?2 AND e.status='active' ORDER BY e.weekday,p.period_number",
+      "SELECT e.*,cl.name class_name,se.name section_name,s.name subject_name,s.color,st.first_name||' '||coalesce(st.last_name,'') teacher_name,p.name period_name,p.starts_at,p.ends_at FROM timetable_entries e JOIN classes cl ON cl.id=e.class_id LEFT JOIN sections se ON se.id=e.section_id LEFT JOIN subjects s ON s.id=e.subject_id LEFT JOIN staff st ON st.id=e.staff_id JOIN timetable_periods p ON p.id=e.period_id WHERE e.organization_id=?1 AND e.campus_id IN (SELECT value FROM json_each(?2)) AND e.status='active' ORDER BY e.weekday,p.period_number",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
       "SELECT id,name,is_current FROM academic_years WHERE organization_id=?1 AND status!='archived' ORDER BY is_current DESC,starts_on DESC",
@@ -97,39 +96,39 @@ export async function GET() {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' AND (cl.campus_id IS NULL OR cl.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,cl.name",
+      "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' AND (cl.campus_id IS NULL OR cl.campus_id IN (SELECT value FROM json_each(?2))) ORDER BY g.sort_order,cl.sort_order,cl.name",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.campus_id=?2 AND se.status='active' ORDER BY g.sort_order,cl.sort_order,se.name",
+      "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.campus_id IN (SELECT value FROM json_each(?2)) AND se.status='active' ORDER BY g.sort_order,cl.sort_order,se.name",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT id,name,color FROM subjects WHERE organization_id=?1 AND status='active' AND (campus_id IS NULL OR campus_id=?2) ORDER BY name",
+      "SELECT id,name,color FROM subjects WHERE organization_id=?1 AND status='active' AND (campus_id IS NULL OR campus_id IN (SELECT value FROM json_each(?2))) ORDER BY name",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT id,first_name||' '||coalesce(last_name,'') name,designation FROM staff WHERE organization_id=?1 AND campus_id=?2 AND status='active' ORDER BY first_name",
+      "SELECT id,campus_id,first_name||' '||coalesce(last_name,'') name,designation FROM staff WHERE organization_id=?1 AND campus_id IN (SELECT value FROM json_each(?2)) AND status='active' ORDER BY first_name",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT ts.*,e.weekday,e.schedule_id,e.period_id,e.class_id,e.section_id,e.subject_id,p.name period_name,p.starts_at,p.ends_at,cl.name class_name,se.name section_name,s.name subject_name,os.first_name||' '||coalesce(os.last_name,'') original_teacher_name,ss.first_name||' '||coalesce(ss.last_name,'') substitute_teacher_name FROM timetable_substitutions ts JOIN timetable_entries e ON e.id=ts.timetable_entry_id JOIN timetable_periods p ON p.id=e.period_id JOIN classes cl ON cl.id=e.class_id LEFT JOIN sections se ON se.id=e.section_id LEFT JOIN subjects s ON s.id=e.subject_id LEFT JOIN staff os ON os.id=ts.original_staff_id JOIN staff ss ON ss.id=ts.substitute_staff_id WHERE ts.organization_id=?1 AND ts.campus_id=?2 AND ts.status!='cancelled' ORDER BY ts.substitution_date DESC,p.period_number",
+      "SELECT ts.*,e.weekday,e.schedule_id,e.period_id,e.class_id,e.section_id,e.subject_id,p.name period_name,p.starts_at,p.ends_at,cl.name class_name,se.name section_name,s.name subject_name,os.first_name||' '||coalesce(os.last_name,'') original_teacher_name,ss.first_name||' '||coalesce(ss.last_name,'') substitute_teacher_name FROM timetable_substitutions ts JOIN timetable_entries e ON e.id=ts.timetable_entry_id JOIN timetable_periods p ON p.id=e.period_id JOIN classes cl ON cl.id=e.class_id LEFT JOIN sections se ON se.id=e.section_id LEFT JOIN subjects s ON s.id=e.subject_id LEFT JOIN staff os ON os.id=ts.original_staff_id JOIN staff ss ON ss.id=ts.substitute_staff_id WHERE ts.organization_id=?1 AND ts.campus_id IN (SELECT value FROM json_each(?2)) AND ts.status!='cancelled' ORDER BY ts.substitution_date DESC,p.period_number",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT staff_id,schedule_id,weekday,period_id,count(*) conflict_count FROM timetable_entries WHERE organization_id=?1 AND campus_id=?2 AND status='active' AND staff_id IS NOT NULL GROUP BY staff_id,schedule_id,weekday,period_id HAVING count(*)>1",
+      "SELECT staff_id,schedule_id,weekday,period_id,count(*) conflict_count FROM timetable_entries WHERE organization_id=?1 AND campus_id IN (SELECT value FROM json_each(?2)) AND status='active' AND staff_id IS NOT NULL GROUP BY campus_id,staff_id,schedule_id,weekday,period_id HAVING count(*)>1",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
     env.DB.prepare(
-      "SELECT room_name,schedule_id,weekday,period_id,count(*) conflict_count FROM timetable_entries WHERE organization_id=?1 AND campus_id=?2 AND status='active' AND room_name IS NOT NULL AND trim(room_name)!='' GROUP BY lower(room_name),schedule_id,weekday,period_id HAVING count(*)>1",
+      "SELECT room_name,schedule_id,weekday,period_id,count(*) conflict_count FROM timetable_entries WHERE organization_id=?1 AND campus_id IN (SELECT value FROM json_each(?2)) AND status='active' AND room_name IS NOT NULL AND trim(room_name)!='' GROUP BY campus_id,lower(room_name),schedule_id,weekday,period_id HAVING count(*)>1",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, campusScope)
       .all(),
   ]);
   const personal=Boolean(!auth.organizationWide&&(auth.personalStaff||auth.linkedStaffId));
@@ -156,7 +155,7 @@ export async function GET() {
         freePeriods: Math.max(
           0,
           (periods.results as Record<string, unknown>[]).filter(
-            (period) => !period.is_break,
+            (period) => !period.is_break && period.campus_id === teacher.campus_id,
           ).length *
             6 -
             assigned.length,

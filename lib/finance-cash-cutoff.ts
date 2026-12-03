@@ -11,6 +11,6 @@ export async function ensureFinanceCashCutoffSchema() {
   )`).run();
 }
 
-export function cashCutoffAmount(asOf: "?3" | "?4") {
-  return `coalesce((SELECT c.amount FROM finance_cash_cutoff c WHERE c.organization_id=a.organization_id AND c.campus_id=?2 AND c.account_id=a.id AND c.cutoff_date<=${asOf}),0)`;
+export function cashCutoffAmount(asOf: "?3" | "?4", campusSql = "?2") {
+  return `coalesce((SELECT c.amount FROM finance_cash_cutoff c WHERE c.organization_id=a.organization_id AND c.campus_id=${campusSql} AND c.account_id=a.id AND c.cutoff_date<=${asOf}),0)`;
 }

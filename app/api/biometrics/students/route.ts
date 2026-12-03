@@ -58,21 +58,16 @@ export async function GET(request: Request) {
   const auth = await authorize("student_attendance.view");
   if (!auth)
     return Response.json({ error: "Permission denied." }, { status: 403 });
-  const campusId =
-    clean(new URL(request.url).searchParams.get("campusId"), 80) ||
-    auth.activeCampusId ||
-    "";
-  const denied = await requireCampusAccess(
-    auth,
-    campusId,
-    "student.biometric.view",
-  );
-  if (denied) return denied;
-  const campus = await env.DB.prepare(
+  const campusId = auth.activeCampusId || clean(new URL(request.url).searchParams.get("campusId"),80);
+  const collective = !campusId && auth.organizationWide;
+  if (!collective) {
+    const denied = await requireCampusAccess(auth,campusId,"student.biometric.view");
+    if (denied) return denied;
+  }
+  const scope = JSON.stringify(collective ? [...auth.allowedCampusIds] : [campusId]);
+  const campus = collective ? {id:"",name:"All campuses"} : await env.DB.prepare(
     "SELECT id,name FROM campuses WHERE id=?1 AND organization_id=?2 AND status='active'",
-  )
-    .bind(campusId, auth.organizationId)
-    .first<{ id: string; name: string }>();
+  ).bind(campusId,auth.organizationId).first<{id:string;name:string}>();
   if (!campus)
     return Response.json(
       { error: "Choose an accessible active campus." },
@@ -80,21 +75,21 @@ export async function GET(request: Request) {
     );
   const [students, templates, events, current, kiosk, settings] = await Promise.all([
     env.DB.prepare(
-      "SELECT s.id,s.admission_number,s.first_name,s.last_name,e.class_id,e.section_id,e.id enrollment_id,cl.name class_name,se.name section_name,g.id guardian_id,g.first_name||' '||coalesce(g.last_name,'') guardian_name FROM students s JOIN enrollments e ON e.student_id=s.id AND e.organization_id=s.organization_id AND e.campus_id=?2 AND e.status='active' JOIN academic_years ay ON ay.id=e.academic_year_id AND ay.is_current=1 JOIN classes cl ON cl.id=e.class_id LEFT JOIN sections se ON se.id=e.section_id LEFT JOIN student_guardians sg ON sg.student_id=s.id AND (sg.is_primary=1 OR sg.legal_guardian=1) LEFT JOIN guardians g ON g.id=sg.guardian_id AND g.status='active' WHERE s.organization_id=?1 AND s.enrollment_status='active' GROUP BY s.id ORDER BY cl.name,se.name,s.first_name,s.last_name",
+      "SELECT s.id,s.admission_number,(SELECT name FROM campuses WHERE id=e.campus_id) campus_name,s.first_name,s.last_name,e.class_id,e.section_id,e.id enrollment_id,cl.name class_name,se.name section_name,g.id guardian_id,g.first_name||' '||coalesce(g.last_name,'') guardian_name FROM students s JOIN enrollments e ON e.student_id=s.id AND e.organization_id=s.organization_id AND e.campus_id IN (SELECT value FROM json_each(?2)) AND e.status='active' JOIN academic_years ay ON ay.id=e.academic_year_id AND ay.is_current=1 JOIN classes cl ON cl.id=e.class_id LEFT JOIN sections se ON se.id=e.section_id LEFT JOIN student_guardians sg ON sg.student_id=s.id AND (sg.is_primary=1 OR sg.legal_guardian=1) LEFT JOIN guardians g ON g.id=sg.guardian_id AND g.status='active' WHERE s.organization_id=?1 AND s.enrollment_status='active' GROUP BY s.id ORDER BY cl.name,se.name,s.first_name,s.last_name",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, scope)
       .all(),
     env.DB.prepare(
-      "SELECT t.id,t.student_id,t.status,t.consent_recorded_at,s.first_name||' '||coalesce(s.last_name,'') student_name,g.first_name||' '||coalesce(g.last_name,'') guardian_name FROM biometric_student_templates t JOIN students s ON s.id=t.student_id JOIN guardians g ON g.id=t.guardian_id WHERE t.organization_id=?1 AND t.campus_id=?2 ORDER BY s.first_name",
+      "SELECT t.id,t.student_id,t.status,t.consent_recorded_at,s.first_name||' '||coalesce(s.last_name,'') student_name,g.first_name||' '||coalesce(g.last_name,'') guardian_name FROM biometric_student_templates t JOIN students s ON s.id=t.student_id JOIN guardians g ON g.id=t.guardian_id WHERE t.organization_id=?1 AND t.campus_id IN (SELECT value FROM json_each(?2)) ORDER BY s.first_name",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, scope)
       .all(),
     env.DB.prepare(
-      "SELECT e.id,e.outcome,e.attendance_status,e.confidence,e.reason,e.created_at,s.first_name||' '||coalesce(s.last_name,'') student_name,d.name device_name,cl.name class_name,se.name section_name FROM biometric_student_scan_events e LEFT JOIN students s ON s.id=e.student_id LEFT JOIN enrollments en ON en.id=e.enrollment_id LEFT JOIN classes cl ON cl.id=en.class_id LEFT JOIN sections se ON se.id=en.section_id LEFT JOIN biometric_devices d ON d.id=e.device_id WHERE e.organization_id=?1 AND e.campus_id=?2 ORDER BY e.created_at DESC LIMIT 60",
+      "SELECT e.id,e.outcome,e.attendance_status,e.confidence,e.reason,e.created_at,s.first_name||' '||coalesce(s.last_name,'') student_name,d.name device_name,cl.name class_name,se.name section_name FROM biometric_student_scan_events e LEFT JOIN students s ON s.id=e.student_id LEFT JOIN enrollments en ON en.id=e.enrollment_id LEFT JOIN classes cl ON cl.id=en.class_id LEFT JOIN sections se ON se.id=en.section_id LEFT JOIN biometric_devices d ON d.id=e.device_id WHERE e.organization_id=?1 AND e.campus_id IN (SELECT value FROM json_each(?2)) ORDER BY e.created_at DESC LIMIT 60",
     )
-      .bind(auth.organizationId, campusId)
+      .bind(auth.organizationId, scope)
       .all(),
-    authenticateStudentAttendanceDevice(env.DB, request, auth.organizationId, campusId),
+    collective ? null : authenticateStudentAttendanceDevice(env.DB, request, auth.organizationId, campusId),
     getStudentAttendanceDevice(env.DB, auth.organizationId),
     env.DB.prepare(
       "SELECT shift_start,late_grace_minutes,duplicate_window_seconds,match_threshold FROM biometric_campus_settings WHERE organization_id=?1 AND campus_id=?2",
@@ -105,12 +100,13 @@ export async function GET(request: Request) {
   return Response.json(
     {
       campus,
+      collective,
       students: students.results,
       templates: templates.results,
       events: events.results,
       device: current && current.id === kiosk?.id ? { name:kiosk.name, status:kiosk.status } : null,
-      kiosk: kiosk && (auth.organizationWide || kiosk.campus_id === campusId)
-        ? { id:kiosk.id, name:kiosk.name, campus:kiosk.campus_name, status:kiosk.status } : null,
+      kiosk: kiosk && (collective || kiosk.campus_id === campusId)
+        ? { id:kiosk.id, name:kiosk.name, campus:kiosk.campus_name, status:kiosk.status } : auth.organizationWide && kiosk && auth.attendanceDeviceAdminCampuses?.has(campusId) ? {id:kiosk.id,name:"Student attendance device",campus:"Another campus",status:kiosk.status} : null,
       canManageDevice: auth.organizationWide && auth.attendanceDeviceAdminCampuses?.has(campusId) === true,
       settings: settings || {
         shift_start: "09:00",
@@ -119,7 +115,7 @@ export async function GET(request: Request) {
         match_threshold: 0.52,
       },
       modelReady: Boolean(env.BIOMETRIC_ENCRYPTION_KEY),
-      canManage: auth.permissions.has("student_attendance.manage"),
+      canManage: !collective && auth.permissions.has("student_attendance.manage"),
     },
     { headers: { "cache-control": "private, no-store" } },
   );
@@ -147,6 +143,7 @@ export async function POST(request: Request) {
     > | null,
     action = clean(body?.action, 30);
   const campusId = clean(body?.campusId, 80);
+  if (auth.activeCampusId && campusId && campusId!==auth.activeCampusId) return Response.json({error:"Choose the selected campus."},{status:403});
   if (action === "configure_student_device") {
     if (!auth.organizationWide || !auth.attendanceDeviceAdminCampuses?.has(campusId)) {
       return Response.json({error:"A school administrator must set the student attendance device."},{status:403});
@@ -576,7 +573,7 @@ export async function PATCH(request: Request) {
       { status: 400 },
     );
   const target = await env.DB.prepare("SELECT campus_id FROM biometric_student_templates WHERE id=?1 AND organization_id=?2").bind(id, auth.organizationId).first<{campus_id:string}>();
-  if (!target || !auth.allowedCampusIds.has(target.campus_id)) return Response.json({ error: "This template is outside your campus." }, { status: 403 });
+  if (!target || (auth.activeCampusId && target.campus_id!==auth.activeCampusId) || !auth.allowedCampusIds.has(target.campus_id)) return Response.json({ error: "This template is outside your campus." }, { status: 403 });
   const result = await env.DB.prepare(
     "UPDATE biometric_student_templates SET status=?1,updated_at=unixepoch()*1000 WHERE id=?2 AND organization_id=?3 AND campus_id=?4",
   )

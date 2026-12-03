@@ -10,6 +10,7 @@ type Data = {
   today: string;
   campusId: string;
   campusName: string;
+  allowAllCampuses?: boolean;
   canSetOpeningIncome?: boolean;
   campuses: { id: string; name: string }[];
   totals: { feeCollections: number; otherIncome: number; expenses: number; payrollPaid: number };
@@ -287,7 +288,7 @@ export default function FinancialDashboard({ onNavigate }: { onNavigate: (view: 
       event.preventDefault(); const form = new FormData(event.currentTarget);
       setQuery("?" + new URLSearchParams({ from: String(form.get("from")), to: String(form.get("to")), campusId: String(form.get("campusId")) }).toString());
     }}>
-      <label className="text-sm">Campus<select name="campusId" defaultValue={data.campusId} className={"ml-2 " + input}>{data.campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
+      <label className="text-sm">Campus<select name="campusId" defaultValue={data.campusId} className={"ml-2 " + input}>{data.allowAllCampuses&&<option value="">All campuses</option>}{data.campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
       <label className="text-sm">From<input name="from" aria-label="Financial period from" type="date" required defaultValue={data.from} max={data.today} className={"ml-2 " + input}/></label>
       <label className="text-sm">To<input name="to" aria-label="Financial period to" type="date" required defaultValue={data.to} max={data.today} className={"ml-2 " + input}/></label>
       <button disabled={loading} className="rounded-lg border border-violet-400/35 bg-violet-500/20 px-4 py-2 text-sm font-semibold">{loading ? "Updating…" : "Apply period"}</button>

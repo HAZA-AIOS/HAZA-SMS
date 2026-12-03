@@ -40,7 +40,7 @@ async function context(request:Request) {
   if (!auth?.organizationWide) return reply({error:"School-wide account administration is required."},403);
   const params=new URL(request.url).searchParams;
   const campus=params.get("campus")||"", schoolClass=params.get("class")||"", kind=params.get("type");
-  if (!auth.allowedCampusIds.has(campus) || (kind!=="student" && kind!=="parent" && kind!=="teacher")) {
+  if ((auth.activeCampusId && auth.activeCampusId!==campus) || !auth.allowedCampusIds.has(campus) || (kind!=="student" && kind!=="parent" && kind!=="teacher")) {
     return reply({error:"Choose an available campus and account type."},400);
   }
   const classes=(await env.DB.prepare(`SELECT cl.id,cl.name FROM classes cl

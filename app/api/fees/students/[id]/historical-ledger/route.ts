@@ -27,9 +27,9 @@ const clean = (value: unknown, limit = 500) =>
 async function managerContext(request?: Request) {
   const auth = await authorize("fees.manage");
   if (!auth) return { response: Response.json({ error: "Fee management permission is required." }, { status: 403 }) };
-  const campusId = auth.activeCampusId ?? auth.campuses[0]?.id;
-  if (!campusId) return { response: Response.json({ error: "Select a campus." }, { status: 400 }) };
-  const denied = await requireCampusAccess(auth, campusId, "fees.manage");
+  const campusId = auth.activeCampusId ?? null;
+  if (!campusId && (request || !auth.organizationWide)) return { response: Response.json({ error: "Select a campus." }, { status: 400 }) };
+  const denied = campusId && await requireCampusAccess(auth, campusId, "fees.manage");
   if (denied) return { response: denied };
   if (request) {
     const origin = requireSameOrigin(request);
@@ -41,13 +41,13 @@ async function managerContext(request?: Request) {
   return { auth, campusId };
 }
 
-async function scopedStudent(id: string, organizationId: string, campusId: string) {
+async function scopedStudent(id: string, organizationId: string, campusId: string | null) {
   return env.DB.prepare(
     `SELECT s.id,s.admission_number,trim(s.first_name||' '||coalesce(s.last_name,'')) student_name,
       s.enrollment_status
      FROM students s
      WHERE s.id=?1 AND s.organization_id=?2
-       AND (s.home_campus_id=?3 OR EXISTS(
+       AND (?3 IS NULL OR s.home_campus_id=?3 OR EXISTS(
          SELECT 1 FROM student_historical_ledger_entries h
          WHERE h.organization_id=s.organization_id AND h.student_id=s.id AND h.campus_id=?3
        )) LIMIT 1`,
@@ -73,13 +73,13 @@ export async function GET(
      FROM student_historical_ledger_entries h
      LEFT JOIN users created ON created.id=h.created_by
      LEFT JOIN users removed ON removed.id=h.deleted_by
-     WHERE h.organization_id=?1 AND h.campus_id=?2 AND h.student_id=?3
+     WHERE h.organization_id=?1 AND (?2 IS NULL OR h.campus_id=?2) AND h.student_id=?3
        ${includeRemoved ? "" : "AND h.deleted_at IS NULL"}
      ORDER BY h.transaction_date,h.created_at,h.id LIMIT 2000`,
   ).bind(context.auth.organizationId, context.campusId, id).all<LedgerRow>();
 
   return Response.json(
-    { student, campusId: context.campusId, includeRemoved, entries: entries.results, canManage: true },
+    { student, campusId: context.campusId, includeRemoved, entries: entries.results, canManage: Boolean(context.campusId) },
     { headers: { "cache-control": "private, no-store" } },
   );
 }

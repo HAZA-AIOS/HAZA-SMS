@@ -13,45 +13,45 @@ const clean = (v: unknown, n = 300) =>
 export async function GET() {
   const auth = await authorize("fees.view");
   if (!auth) return Response.json({ error: "Forbidden" }, { status: 403 });
-  const campusId = auth.activeCampusId ?? auth.campuses[0]?.id;
-  if (!campusId)
+  const campusId = auth.activeCampusId ?? null;
+  if (!campusId && !auth.organizationWide)
     return Response.json({ error: "Select a campus." }, { status: 400 });
-  const denied = await requireCampusAccess(auth, campusId, "fees.view");
+  const denied = campusId && await requireCampusAccess(auth, campusId, "fees.view");
   if (denied) return denied;
   const [requests, deposits, balances, students, invoices, payments, accounts] =
     await Promise.all([
       env.DB.prepare(
-        `SELECT r.*,trim(s.first_name||' '||coalesce(s.last_name,'')) student_name,s.admission_number,i.invoice_number,p.receipt_number,u.display_name requested_by_name,d.display_name decided_by_name FROM fee_correction_requests r JOIN students s ON s.id=r.student_id LEFT JOIN fee_invoices i ON i.id=r.invoice_id LEFT JOIN fee_payments p ON p.id=r.payment_id LEFT JOIN users u ON u.id=r.requested_by LEFT JOIN users d ON d.id=r.decided_by WHERE r.organization_id=?1 AND r.campus_id=?2 ORDER BY r.status='pending' DESC,r.created_at DESC`,
+        `SELECT r.*,trim(s.first_name||' '||coalesce(s.last_name,'')) student_name,s.admission_number,i.invoice_number,p.receipt_number,u.display_name requested_by_name,d.display_name decided_by_name FROM fee_correction_requests r JOIN students s ON s.id=r.student_id LEFT JOIN fee_invoices i ON i.id=r.invoice_id LEFT JOIN fee_payments p ON p.id=r.payment_id LEFT JOIN users u ON u.id=r.requested_by LEFT JOIN users d ON d.id=r.decided_by WHERE r.organization_id=?1 AND (?2 IS NULL OR r.campus_id=?2) ORDER BY r.status='pending' DESC,r.created_at DESC`,
       )
         .bind(auth.organizationId, campusId)
         .all(),
       env.DB.prepare(
-        `SELECT t.*,trim(s.first_name||' '||coalesce(s.last_name,'')) student_name,s.admission_number,a.name account_name FROM student_security_deposit_transactions t JOIN students s ON s.id=t.student_id LEFT JOIN financial_accounts a ON a.id=t.financial_account_id WHERE t.organization_id=?1 AND t.campus_id=?2 ORDER BY t.transaction_date DESC,t.created_at DESC`,
+        `SELECT t.*,trim(s.first_name||' '||coalesce(s.last_name,'')) student_name,s.admission_number,a.name account_name FROM student_security_deposit_transactions t JOIN students s ON s.id=t.student_id LEFT JOIN financial_accounts a ON a.id=t.financial_account_id WHERE t.organization_id=?1 AND (?2 IS NULL OR t.campus_id=?2) ORDER BY t.transaction_date DESC,t.created_at DESC`,
       )
         .bind(auth.organizationId, campusId)
         .all(),
       env.DB.prepare(
-        "SELECT student_id,sum(amount) balance FROM student_security_deposit_transactions WHERE organization_id=?1 AND campus_id=?2 AND status='posted' GROUP BY student_id",
+        "SELECT student_id,sum(amount) balance FROM student_security_deposit_transactions WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2) AND status='posted' GROUP BY student_id",
       )
         .bind(auth.organizationId, campusId)
         .all(),
       env.DB.prepare(
-        "SELECT DISTINCT s.id,s.admission_number,trim(s.first_name||' '||coalesce(s.last_name,'')) student_name FROM students s JOIN enrollments e ON e.student_id=s.id AND e.campus_id=?2 AND e.status='active' WHERE s.organization_id=?1 ORDER BY student_name",
+        "SELECT DISTINCT s.id,s.admission_number,trim(s.first_name||' '||coalesce(s.last_name,'')) student_name FROM students s JOIN enrollments e ON e.student_id=s.id AND (?2 IS NULL OR e.campus_id=?2) AND e.status='active' WHERE s.organization_id=?1 ORDER BY student_name",
       )
         .bind(auth.organizationId, campusId)
         .all(),
       env.DB.prepare(
-        "SELECT i.id,i.student_id,i.invoice_number,i.total_amount,i.paid_amount,i.balance_amount,i.late_fee,i.status FROM fee_invoices i WHERE i.organization_id=?1 AND i.campus_id=?2 AND i.status!='void' ORDER BY i.created_at DESC LIMIT 400",
+        "SELECT i.id,i.student_id,i.invoice_number,i.total_amount,i.paid_amount,i.balance_amount,i.late_fee,i.status FROM fee_invoices i WHERE i.organization_id=?1 AND (?2 IS NULL OR i.campus_id=?2) AND i.status!='void' ORDER BY i.created_at DESC LIMIT 400",
       )
         .bind(auth.organizationId, campusId)
         .all(),
       env.DB.prepare(
-        "SELECT p.id,p.student_id,p.invoice_id,p.receipt_number,p.amount,p.status FROM fee_payments p WHERE p.organization_id=?1 AND p.campus_id=?2 AND p.status='posted' ORDER BY p.created_at DESC LIMIT 400",
+        "SELECT p.id,p.student_id,p.invoice_id,p.receipt_number,p.amount,p.status FROM fee_payments p WHERE p.organization_id=?1 AND (?2 IS NULL OR p.campus_id=?2) AND p.status='posted' ORDER BY p.created_at DESC LIMIT 400",
       )
         .bind(auth.organizationId, campusId)
         .all(),
       env.DB.prepare(
-        "SELECT id,name FROM financial_accounts WHERE organization_id=?1 AND (campus_id IS NULL OR campus_id=?2) AND status='active' ORDER BY name",
+        "SELECT id,name FROM financial_accounts WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2 OR (campus_id IS NULL AND EXISTS(SELECT 1 FROM campuses main WHERE main.organization_id=?1 AND main.id=?2 AND main.is_main=1))) AND status='active' ORDER BY name",
       )
         .bind(auth.organizationId, campusId)
         .all(),
@@ -66,9 +66,9 @@ export async function GET() {
       invoices: invoices.results,
       payments: payments.results,
       accounts: accounts.results,
-      canManage: auth.permissions.has("fees.manage"),
-      canApprove: auth.permissions.has("finance.approve"),
-      canCollect: auth.permissions.has("fees.collect"),
+      canManage: Boolean(campusId) && auth.permissions.has("fees.manage"),
+      canApprove: Boolean(campusId) && auth.permissions.has("finance.approve"),
+      canCollect: Boolean(campusId) && auth.permissions.has("fees.collect"),
     },
     { headers: { "cache-control": "private, no-store" } },
   );
@@ -101,6 +101,7 @@ export async function POST(request: Request) {
       { error: "You do not have permission." },
       { status: 403 },
     );
+  if (auth.activeCampusId && campusId !== auth.activeCampusId) return Response.json({error:"Choose the selected campus."},{status:403});
   const denied = await requireCampusAccess(auth, campusId, permission);
   if (denied) return denied;
   if (action === "request") {

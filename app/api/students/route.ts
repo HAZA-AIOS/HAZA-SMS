@@ -1,3 +1,4 @@
+import {dashboardCampusId} from "../../../lib/dashboard-campus";
 import {nextStudentNumber} from "../../../lib/student-number";
 import { env } from "cloudflare:workers";
 import { authorize, requireCampusAccess } from "../../../lib/authorization";
@@ -8,7 +9,7 @@ const clean=(value:unknown,length=120)=>typeof value==="string"?value.trim().sli
 
 export async function GET(request:Request){
   const auth=await authorize("students.view");if(!auth)return Response.json({error:"You do not have permission to view students."},{status:403});
-  const url=new URL(request.url),search=clean(url.searchParams.get("search"),80),requestedCampusId=clean(url.searchParams.get("campusId")),campusId=requestedCampusId||(!auth.organizationWide?auth.activeCampusId??"":""),classId=clean(url.searchParams.get("classId")),status=clean(url.searchParams.get("status"),20),gender=clean(url.searchParams.get("gender"),20),requestedDirectory=url.searchParams.get("directory"),directory=requestedDirectory==="archived"?"archived":requestedDirectory==="unsectioned"?"unsectioned":"current";
+  const url=new URL(request.url),search=clean(url.searchParams.get("search"),80),requestedCampusId=clean(url.searchParams.get("campusId")),campusId=dashboardCampusId(auth,requestedCampusId)??"",classId=clean(url.searchParams.get("classId")),status=clean(url.searchParams.get("status"),20),gender=clean(url.searchParams.get("gender"),20),requestedDirectory=url.searchParams.get("directory"),directory=requestedDirectory==="archived"?"archived":requestedDirectory==="unsectioned"?"unsectioned":"current";
   const page=Math.max(1,Math.min(10000,Number(url.searchParams.get("page"))||1)),pageSize=25,offset=(page-1)*pageSize;
   if(campusId){const denied=await requireCampusAccess(auth,campusId,"students.list");if(denied)return denied;const campus=await env.DB.prepare("SELECT id FROM campuses WHERE id=?1 AND organization_id=?2").bind(campusId,auth.organizationId).first();if(!campus)return Response.json({error:"Campus not found."},{status:404});}
   if(classId){const schoolClass=await env.DB.prepare("SELECT id FROM classes WHERE id=?1 AND organization_id=?2").bind(classId,auth.organizationId).first();if(!schoolClass)return Response.json({error:"Class not found."},{status:404});}

@@ -77,6 +77,7 @@ export async function GET(request: Request) {
     return new Response("No printable student records were found.", { status: 404 });
 
   for (const campusId of new Set(students.results.map((student) => student.home_campus_id))) {
+    if(auth.activeCampusId && campusId!==auth.activeCampusId) return new Response("Student is outside the selected campus.",{status:403});
     const denied = await requireCampusAccess(auth, campusId, "student.id_card.print");
     if (denied) return denied;
   }

@@ -20,13 +20,13 @@ export async function GET(request:Request) {
       { error: "You do not have permission to collect fees." },
       { status: 403 },
     );
-  const campusId = auth.activeCampusId ?? auth.campuses[0]?.id;
-  if (!campusId)
+  const campusId = auth.activeCampusId ?? null;
+  if (!campusId && !auth.organizationWide)
     return Response.json(
       { error: "Select an active campus." },
       { status: 400 },
     );
-  const denied = await requireCampusAccess(auth, campusId, "fees.collect");
+  const denied = campusId && await requireCampusAccess(auth, campusId, "fees.collect");
   if (denied) return denied;
   const scopeParam=new URL(request.url).searchParams.get('invoiceIds');
   let scope:string[]|null=null;
@@ -39,13 +39,13 @@ export async function GET(request:Request) {
       (SELECT f.id FROM student_guardians sg JOIN guardians g ON g.id=sg.guardian_id LEFT JOIN families f ON f.id=g.family_id AND f.organization_id=g.organization_id WHERE sg.student_id=s.id AND g.organization_id=s.organization_id ORDER BY sg.is_primary DESC LIMIT 1) family_id,
       (SELECT f.family_name FROM student_guardians sg JOIN guardians g ON g.id=sg.guardian_id LEFT JOIN families f ON f.id=g.family_id AND f.organization_id=g.organization_id WHERE sg.student_id=s.id AND g.organization_id=s.organization_id ORDER BY sg.is_primary DESC LIMIT 1) family_name
       FROM fee_invoices i JOIN students s ON s.id=i.student_id
-      WHERE i.organization_id=?1 AND i.campus_id=?2 AND (i.status IN ('unpaid','partial') AND i.balance_amount>0 OR ?4=1 AND i.status IN ('unpaid','partial','paid')) AND (?3 IS NULL OR i.id IN(SELECT value FROM json_each(?3)))
+      WHERE i.organization_id=?1 AND (?2 IS NULL OR i.campus_id=?2) AND (i.status IN ('unpaid','partial') AND i.balance_amount>0 OR ?4=1 AND i.status IN ('unpaid','partial','paid')) AND (?3 IS NULL OR i.id IN(SELECT value FROM json_each(?3)))
       ORDER BY coalesce(family_name,student_name),i.due_on,i.created_at`,
     )
       .bind(auth.organizationId, campusId,scope?JSON.stringify(scope):null,includeSettled?1:0)
       .all<Record<string, unknown>>(),
     env.DB.prepare(
-      "SELECT id,name,account_type FROM financial_accounts WHERE organization_id=?1 AND (campus_id IS NULL OR campus_id=?2) AND status='active' ORDER BY name",
+      "SELECT id,name,account_type FROM financial_accounts WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2 OR (campus_id IS NULL AND EXISTS(SELECT 1 FROM campuses main WHERE main.organization_id=?1 AND main.id=?2 AND main.is_main=1))) AND status='active' ORDER BY name",
     )
       .bind(auth.organizationId, campusId)
       .all(),
@@ -53,7 +53,7 @@ export async function GET(request:Request) {
       `SELECT b.*,f.family_name,u.display_name received_by_name,
       (SELECT count(*) FROM fee_payment_batch_items x WHERE x.batch_id=b.id) allocation_count
       FROM fee_payment_batches b LEFT JOIN families f ON f.id=b.family_id LEFT JOIN users u ON u.id=b.received_by
-      WHERE b.organization_id=?1 AND b.campus_id=?2 ORDER BY b.payment_date DESC,b.created_at DESC LIMIT 100`,
+      WHERE b.organization_id=?1 AND (?2 IS NULL OR b.campus_id=?2) ORDER BY b.payment_date DESC,b.created_at DESC LIMIT 100`,
     )
       .bind(auth.organizationId, campusId)
       .all(),
@@ -135,6 +135,7 @@ export async function POST(request: Request) {
       { error: "The allocated total must exactly equal the amount received." },
       { status: 400 },
     );
+  if (auth.activeCampusId && campusId !== auth.activeCampusId) return Response.json({error:"Choose the selected campus."},{status:403});
   const denied = await requireCampusAccess(auth, campusId, "fees.collect");
   if (denied) return denied;
   const locked = await financialPeriodLockResponse(

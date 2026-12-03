@@ -142,3 +142,43 @@ test('teacher self attendance records arrival then departure without allowing co
 test('enforced geofence prevents personal manual time-entry bypass',async()=>{const t=setup();try{staff(t);rights(t,'staff_attendance.view');t.sql.prepare("INSERT INTO campus_settings(campus_id,overrides_json)VALUES('campus',?)").run(JSON.stringify({attendanceGeofence:{mode:'enforce',latitude:30,longitude:72,radius:100,maxAccuracy:30,verified:true}}));const r=await api('app/api/staff-attendance/route.ts',t).POST(request('/api/staff-attendance',{action:'self_record',checkIn:'09:00'}));assert.equal(r.status,403);assert.match((await r.json()).error,/registered face-attendance/);assert.equal(t.sql.prepare('SELECT count(*) n FROM staff_attendance').get().n,0);}finally{t.sql.close();}});
 
 test('office override of enforced attendance requires and audits a reason',async()=>{const t=setup();try{staff(t);t.admin();t.setAuth({permissions:new Set(['staff_attendance.manage'])});t.sql.prepare("INSERT INTO campus_settings(campus_id,overrides_json)VALUES('campus',?)").run(JSON.stringify({attendanceGeofence:{mode:'enforce',latitude:30,longitude:72,radius:100,maxAccuracy:30,verified:true}}));const body={date:'2026-11-03',entries:[{staffId:'staff',status:'present',checkIn:'09:00'}]};const route=api('app/api/staff-attendance/route.ts',t);assert.equal((await route.POST(request('/api/staff-attendance',body))).status,400);const r=await route.POST(request('/api/staff-attendance',{...body,exceptionReason:'Office verified staff presence at gate.'}));assert.equal(r.status,200,await r.clone().text());assert.equal(t.sql.prepare("SELECT count(*) n FROM audit_logs WHERE action='attendance.office_exception'").get().n,1);}finally{t.sql.close();}});
+
+test('academic directories, timetables and exams follow Main, Hadi and All for an administrator',async()=>{
+ const t=setup();
+ try{
+  staff(t);t.admin();
+  t.setAuth({linkedStudentId:null,linkedStaffId:null,allowedCampusIds:new Set(['campus','campus2']),permissions:new Set(['academics.view','examinations.view','timetable.view'])});
+  t.sql.exec("INSERT INTO examination_types(id,organization_id,name,code,created_by) VALUES('type','org','Exam','T','teacher')");
+  for(const campus of ['campus','campus2']){
+   t.sql.prepare("INSERT INTO assessments(id,organization_id,campus_id,academic_year_id,class_id,subject_id,examination_type_id,title,assessment_date,maximum_marks,passing_marks,created_by,status) VALUES(?,'org',?,'year','class','math','type',?,'2026-11-02',10,5,'teacher','published')").run(campus+'-assessment',campus,campus);
+  }
+  for(const activeCampusId of ['campus','campus2',null]){
+   t.setAuth({activeCampusId});
+   const ids=activeCampusId?[activeCampusId]:['campus','campus2'];
+   const get=async(module)=>{const res=await api('app/api/'+module+'/route.ts',t).GET(request('/api/'+module));assert.equal(res.status,200,module);return res.json();};
+   const academics=await get('academics'),timetable=await get('timetable');
+   assert.deepEqual(academics.campuses.map(c=>c.id).sort(),ids);
+   assert.deepEqual([...new Set(timetable.teachers.map(v=>v.campus_id))].sort(),ids);
+   for(const routeName of ['examination-results','examination-schedule']){
+    const d=await get(routeName);assert.deepEqual(d.assessments.map(a=>a.campus_id).sort(),ids);
+   }
+   const performance=await get('examination-performance');assert.equal(performance.summary.assessment_count,ids.length);
+  }
+ }finally{t.sql.close();}
+});
+
+test('the LMS student picker and bank exports follow the selected campus for school administrators',async()=>{
+ const t=setup();
+ try{
+  t.admin();t.setAuth({linkedStudentId:null,activeCampusId:'campus',allowedCampusIds:new Set(['campus','campus2']),permissions:new Set(['assignments.view','assignments.manage'])});
+  t.sql.exec("INSERT INTO subjects(id,organization_id,campus_id,name,code) VALUES('second-math','org','campus2','Second math','SM'); INSERT INTO lms_question_banks(id,organization_id,title,subject_id,created_by) VALUES('campus-bank','org','Second campus questions','second-math','teacher'); INSERT INTO students(id,organization_id,home_campus_id,admission_number,first_name) VALUES('second-student','org','campus2','S3','Second'); INSERT INTO enrollments(id,organization_id,student_id,academic_year_id,campus_id,class_id) VALUES('second-enrollment','org','second-student','year','campus2','second-class')");
+  for(const selected of ['campus','campus2',null]){
+   t.setAuth({activeCampusId:selected});
+   const res=await t.route.GET(request('/api/learning/assessments')),data=await res.json();
+   assert.equal(res.status,200);assert.equal(data.students.some(s=>s.id==='second-student'),selected!=='campus');assert.equal(data.students.some(s=>s.id==='student'),selected!=='campus2');
+   assert.equal(data.banks.some(b=>b.id==='campus-bank'),selected!=='campus');assert.ok(data.subjects.some(s=>s.id==='math'));
+   const exported=await t.route.GET(request('/api/learning/assessments?format=json&bankId=campus-bank'));
+   assert.equal(exported.status,selected==='campus'?404:200);
+  }
+ }finally{t.sql.close();}
+});

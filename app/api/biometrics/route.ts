@@ -54,7 +54,7 @@ const pakistanNow = () => {
 };
 async function getCampus(org: string, id: string) {
   return env.DB.prepare(
-    "SELECT id,name,is_main FROM campuses WHERE organization_id=?1 AND id=coalesce(nullif(?2,''),(SELECT id FROM campuses WHERE organization_id=?1 AND status='active' ORDER BY is_main DESC,name LIMIT 1)) AND status='active'",
+    "SELECT id,name,is_main FROM campuses WHERE organization_id=?1 AND id=?2 AND status='active'",
   )
     .bind(org, id)
     .first<{ id: string; name: string; is_main: number }>();
@@ -72,16 +72,13 @@ export async function GET(request: Request) {
     const devices=await env.DB.prepare("SELECT id,name,status,device_identifier=?5 current_browser FROM biometric_devices WHERE organization_id=?1 AND owner_user_id=?2 AND owner_staff_id=?3 AND campus_id=?4").bind(auth.organizationId,auth.userId,staff.id,staff.campus_id,currentBrowser).all();
     return Response.json({campus,campuses:[campus],staff:[staff],devices:devices.results,templates:[],events:[],shifts:[],reports:[],settings:{match_threshold:0.52},modelReady:Boolean(env.BIOMETRIC_ENCRYPTION_KEY),canManage:false,personal:true,geofence:await readGeofence(env.DB,auth.organizationId,staff.campus_id)},{headers:{'cache-control':'private, no-store'}});
   }
-  const campus = await getCampus(
-    auth.organizationId,
-    new URL(request.url).searchParams.get("campusId") || auth.activeCampusId || "",
-  );
-  if (!campus)
-    return Response.json(
-      { error: "Active campus not found." },
-      { status: 404 },
-    );
-  if (!auth.allowedCampusIds.has(campus.id)) return Response.json({ error: "You do not have access to this campus." }, { status: 403 });
+  const requested = clean(new URL(request.url).searchParams.get("campusId"),80);
+  const selected = auth.activeCampusId || requested;
+  const collective = !selected && auth.organizationWide;
+  if (!collective && (!selected || !auth.allowedCampusIds.has(selected))) return Response.json({error:"Select an accessible campus."},{status:403});
+  const campus = collective ? {id:"",name:"All campuses",is_main:0} : await getCampus(auth.organizationId,selected);
+  if (!campus) return Response.json({error:"Campus not found."},{status:404});
+  const scope = JSON.stringify(collective ? [...auth.allowedCampusIds] : [selected]);
   const now = pakistanNow();
   const [
     campuses,
@@ -99,24 +96,24 @@ export async function GET(request: Request) {
       .bind(auth.organizationId)
       .all(),
     env.DB.prepare(
-      "SELECT id,employee_number,first_name,last_name,designation,photo_asset_id FROM staff WHERE organization_id=?1 AND campus_id=?2 AND status='active' ORDER BY first_name,last_name",
+      "SELECT id,employee_number,first_name,last_name,campus_id,designation,photo_asset_id FROM staff WHERE organization_id=?1 AND campus_id IN (SELECT value FROM json_each(?2)) AND status='active' ORDER BY first_name,last_name",
     )
-      .bind(auth.organizationId, campus.id)
+      .bind(auth.organizationId, scope)
       .all(),
     env.DB.prepare(
-      "SELECT t.id,t.staff_id,t.status,t.sample_count,t.model_version,t.consent_recorded_at,t.created_at,s.first_name||' '||coalesce(s.last_name,'') staff_name FROM biometric_face_templates t JOIN staff s ON s.id=t.staff_id WHERE t.organization_id=?1 AND t.campus_id=?2 ORDER BY s.first_name",
+      "SELECT t.id,t.staff_id,t.status,t.sample_count,t.model_version,t.consent_recorded_at,t.created_at,s.first_name||' '||coalesce(s.last_name,'') staff_name FROM biometric_face_templates t JOIN staff s ON s.id=t.staff_id WHERE t.organization_id=?1 AND t.campus_id IN (SELECT value FROM json_each(?2)) ORDER BY s.first_name",
     )
-      .bind(auth.organizationId, campus.id)
+      .bind(auth.organizationId, scope)
       .all(),
     env.DB.prepare(
-      "SELECT id,name,status,last_seen_at,created_at,CASE WHEN owner_user_id IS NULL AND owner_staff_id IS NULL AND device_identifier=?3 THEN 1 ELSE 0 END current_browser FROM biometric_devices WHERE organization_id=?1 AND campus_id=?2 AND device_identifier NOT LIKE 'student-kiosk:%' ORDER BY created_at DESC",
+      "SELECT id,name,campus_id,status,last_seen_at,created_at,CASE WHEN owner_user_id IS NULL AND owner_staff_id IS NULL AND device_identifier=?3 THEN 1 ELSE 0 END current_browser FROM biometric_devices WHERE organization_id=?1 AND campus_id IN (SELECT value FROM json_each(?2)) AND device_identifier NOT LIKE 'student-kiosk:%' ORDER BY created_at DESC",
     )
-      .bind(auth.organizationId, campus.id, currentBrowser)
+      .bind(auth.organizationId, scope, currentBrowser)
       .all(),
     env.DB.prepare(
-      "SELECT e.id,e.outcome,e.attendance_action,e.confidence,e.liveness_passed,e.reason,e.created_at,s.first_name||' '||coalesce(s.last_name,'') staff_name,d.name device_name,c.name campus_name FROM biometric_scan_events e LEFT JOIN staff s ON s.id=e.staff_id LEFT JOIN biometric_devices d ON d.id=e.device_id JOIN campuses c ON c.id=e.campus_id WHERE e.organization_id=?1 AND e.campus_id=?2 ORDER BY e.created_at DESC LIMIT 100",
+      "SELECT e.id,e.outcome,e.attendance_action,e.confidence,e.liveness_passed,e.reason,e.created_at,s.first_name||' '||coalesce(s.last_name,'') staff_name,d.name device_name,c.name campus_name FROM biometric_scan_events e LEFT JOIN staff s ON s.id=e.staff_id LEFT JOIN biometric_devices d ON d.id=e.device_id JOIN campuses c ON c.id=e.campus_id WHERE e.organization_id=?1 AND e.campus_id IN (SELECT value FROM json_each(?2)) ORDER BY e.created_at DESC LIMIT 100",
     )
-      .bind(auth.organizationId, campus.id)
+      .bind(auth.organizationId, scope)
       .all(),
     env.DB.prepare(
       "SELECT shift_start,shift_end,late_grace_minutes,early_grace_minutes,duplicate_window_seconds,match_threshold FROM biometric_campus_settings WHERE organization_id=?1 AND campus_id=?2",
@@ -124,20 +121,22 @@ export async function GET(request: Request) {
       .bind(auth.organizationId, campus.id)
       .first(),
     env.DB.prepare(
-      "SELECT x.id,x.staff_id,x.shift_start,x.shift_end,x.status,s.first_name||' '||coalesce(s.last_name,'') staff_name FROM biometric_staff_shifts x JOIN staff s ON s.id=x.staff_id WHERE x.organization_id=?1 AND x.campus_id=?2 ORDER BY s.first_name",
+      "SELECT x.id,x.staff_id,x.shift_start,x.shift_end,x.status,s.first_name||' '||coalesce(s.last_name,'') staff_name FROM biometric_staff_shifts x JOIN staff s ON s.id=x.staff_id WHERE x.organization_id=?1 AND x.campus_id IN (SELECT value FROM json_each(?2)) ORDER BY s.first_name",
     )
-      .bind(auth.organizationId, campus.id)
+      .bind(auth.organizationId, scope)
       .all(),
     env.DB.prepare(
-      "SELECT c.id campus_id,c.name campus_name,count(DISTINCT CASE WHEN t.status='active' THEN t.staff_id END) enrolled_staff,count(DISTINCT CASE WHEN d.status='active' AND d.device_identifier NOT LIKE 'student-kiosk:%' THEN d.id END) active_devices,count(DISTINCT CASE WHEN e.outcome='matched' AND date(e.created_at/1000,'unixepoch','+5 hours')=?2 THEN e.id END) matches_today,count(DISTINCT CASE WHEN e.outcome='no_match' AND date(e.created_at/1000,'unixepoch','+5 hours')=?2 THEN e.id END) failed_today FROM campuses c LEFT JOIN biometric_face_templates t ON t.campus_id=c.id AND t.organization_id=c.organization_id LEFT JOIN biometric_devices d ON d.campus_id=c.id AND d.organization_id=c.organization_id LEFT JOIN biometric_scan_events e ON e.campus_id=c.id AND e.organization_id=c.organization_id WHERE c.organization_id=?1 AND c.status='active' GROUP BY c.id ORDER BY c.is_main DESC,c.name",
+      "SELECT c.id campus_id,c.name campus_name,count(DISTINCT CASE WHEN t.status='active' THEN t.staff_id END) enrolled_staff,count(DISTINCT CASE WHEN d.status='active' AND d.device_identifier NOT LIKE 'student-kiosk:%' THEN d.id END) active_devices,count(DISTINCT CASE WHEN e.outcome='matched' AND date(e.created_at/1000,'unixepoch','+5 hours')=?2 THEN e.id END) matches_today,count(DISTINCT CASE WHEN e.outcome='no_match' AND date(e.created_at/1000,'unixepoch','+5 hours')=?2 THEN e.id END) failed_today FROM campuses c LEFT JOIN biometric_face_templates t ON t.campus_id=c.id AND t.organization_id=c.organization_id LEFT JOIN biometric_devices d ON d.campus_id=c.id AND d.organization_id=c.organization_id LEFT JOIN biometric_scan_events e ON e.campus_id=c.id AND e.organization_id=c.organization_id WHERE c.organization_id=?1 AND c.status='active' AND c.id IN (SELECT value FROM json_each(?3)) GROUP BY c.id ORDER BY c.is_main DESC,c.name",
     )
-      .bind(auth.organizationId, now.date)
+      .bind(auth.organizationId, now.date, scope)
       .all(),
   ]);
   return Response.json(
     {
       campus,
-      campuses: campuses.results.filter(c => auth.allowedCampusIds.has(String(c.id))),
+      collective,
+      canViewAll: auth.organizationWide && !auth.activeCampusId,
+      campuses: campuses.results.filter(c => auth.allowedCampusIds.has(String(c.id)) && (!auth.activeCampusId || c.id === auth.activeCampusId)),
       staff: staff.results,
       templates: templates.results,
       devices: devices.results,
@@ -153,7 +152,7 @@ export async function GET(request: Request) {
         match_threshold: 0.52,
       },
       modelReady: Boolean(env.BIOMETRIC_ENCRYPTION_KEY),
-      canManage: auth.permissions.has("staff_attendance.manage"),
+      canManage: !collective && auth.permissions.has("staff_attendance.manage"),
       canManageDevices: auth.attendanceDeviceAdminCampuses?.has(campus.id) === true,
     },
     { headers: { "cache-control": "private, no-store" } },
@@ -192,6 +191,7 @@ export async function POST(request: Request) {
   if (["issue_challenge", "scan"].includes(action) && (!ownership || !auth.allowedCampusIds.has(ownership.campus_id))) {
     return Response.json({ error: "Use an authorized device for your campus." }, { status: 403 });
   }
+  if (!auth.personalStaff && auth.activeCampusId && ownership && ["issue_challenge", "scan"].includes(action) && auth.activeCampusId!==ownership.campus_id) return Response.json({error:"Use the device assigned to the selected campus."},{status:403});
   if (action === "issue_challenge") return challenge(body, auth.organizationId);
   if (action === "scan") return scan(body, auth.organizationId, auth.userId, auth.personalStaff ? auth.linkedStaffId : null);
   const campus = await getCampus(
@@ -203,7 +203,7 @@ export async function POST(request: Request) {
       { error: "Choose an active campus." },
       { status: 404 },
     );
-  if (!auth.allowedCampusIds.has(campus.id)) return Response.json({ error: "You do not have access to this campus." }, { status: 403 });
+  if ((auth.activeCampusId && campus.id !== auth.activeCampusId) || !auth.allowedCampusIds.has(campus.id)) return Response.json({ error: "You do not have access to this campus." }, { status: 403 });
   if (action === "authorize_device") {
     if (!auth.attendanceDeviceAdminCampuses?.has(campus.id)) return Response.json({ error: "A campus administrator must authorize this device." }, { status: 403 });
     const identifier = clean(body?.deviceIdentifier, 100),
@@ -731,7 +731,7 @@ export async function PATCH(request: Request) {
           ? "biometric_face_templates"
           : "biometric_staff_shifts";
   const target = await env.DB.prepare(`SELECT campus_id FROM ${table} WHERE id=?1 AND organization_id=?2${type === 'device' ? " AND device_identifier NOT LIKE 'student-kiosk:%'" : ''}`).bind(id, auth.organizationId).first<{campus_id:string}>();
-  if (!target || !auth.allowedCampusIds.has(target.campus_id) || (type === "device" && !auth.attendanceDeviceAdminCampuses?.has(target.campus_id))) {
+  if (!target || (auth.activeCampusId && target.campus_id!==auth.activeCampusId) || !auth.allowedCampusIds.has(target.campus_id) || (type === "device" && !auth.attendanceDeviceAdminCampuses?.has(target.campus_id))) {
     return Response.json({ error: "This biometric record is outside your administration scope." }, { status: 403 });
   }
   const result = await env.DB.prepare(

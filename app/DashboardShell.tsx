@@ -1025,6 +1025,7 @@ export default function DashboardShell({
             <HomeDashboardPanel
               schoolName={schoolName}
               homeCampus={homeCampus}
+              selectedCampusId={activeCampusId}
               userName={userName}
               accessData={accessData}
               configurationData={configurationData}
@@ -1047,7 +1048,7 @@ export default function DashboardShell({
           ) : activeView === "Students" && studentDirectoryData ? (
             <StudentDirectoryPanel data={studentDirectoryData} />
           ) : activeView === "Staff" && staffDirectoryData ? (
-            <StaffDirectoryPanel data={staffDirectoryData} />
+            <StaffDirectoryPanel data={staffDirectoryData} transferCampuses={campuses} />
           ) : activeView === "Teachers" && teachersData ? (
             <TeachersPanel data={teachersData} />
           ) : activeView === "Student Attendance" &&

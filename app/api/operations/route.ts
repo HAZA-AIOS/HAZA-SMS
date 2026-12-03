@@ -10,10 +10,11 @@ const clean = (value: unknown, max = 500) => String(value ?? "").trim().slice(0,
 export async function GET() {
   const auth = await authorize("operations.view");
   if (!auth) return Response.json({ error: "You do not have permission to view operations." }, { status: 403 });
+  if(!auth.activeCampusId&&!auth.organizationWide)return Response.json({error:"Select an authorized campus."},{status:403});
   const scope = auth.activeCampusId ? " AND (r.campus_id=?2 OR r.campus_id IS NULL)" : "";
   const statement = env.DB.prepare(`SELECT r.*,c.name campus_name,u.display_name created_by_name FROM operation_records r LEFT JOIN campuses c ON c.id=r.campus_id JOIN users u ON u.id=r.created_by WHERE r.organization_id=?1${scope} ORDER BY CASE r.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,r.updated_at DESC LIMIT 500`);
   const records = auth.activeCampusId ? await statement.bind(auth.organizationId, auth.activeCampusId).all() : await statement.bind(auth.organizationId).all();
-  return Response.json({ records: records.results, campuses: auth.campuses, activeCampusId: auth.activeCampusId, canManage: auth.permissions.has("operations.manage") }, { headers: { "cache-control": "private, no-store" } });
+  return Response.json({ records: records.results, campuses: auth.campuses.filter(c=>!auth.activeCampusId||c.id===auth.activeCampusId), activeCampusId: auth.activeCampusId, canManage: auth.permissions.has("operations.manage") }, { headers: { "cache-control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {

@@ -33,6 +33,8 @@ test('Hadi salary profile actions can manage Hadi only and cannot approve or con
     assert.equal(t.sql.prepare("SELECT count(*) n FROM payroll_items").get().n,0);
     ctx.permissions=new Set(['payroll.view']);assert.equal((await save('assign_salary',{staffId:'h'})).status,403);
     ctx.organizationWide=true;ctx.permissions.add('payroll.configure');
+    assert.equal((await save('update_salary',{assignmentId:'mp',baseSalary:18000})).status,400);
+    ctx.activeCampusId=null;
     const main=await save('update_salary',{assignmentId:'mp',baseSalary:18000});assert.equal(main.status,200);
   }finally{t.sql.close();}
 });

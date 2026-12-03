@@ -13,7 +13,7 @@ export async function POST(request:Request){
  if(body?.action==='create'){
   if(auth.personalStaff)return fail('Administrator access is required.',403);
   const staff=await env.DB.prepare("SELECT s.id,s.campus_id FROM staff s JOIN campuses c ON c.id=s.campus_id AND c.organization_id=s.organization_id WHERE s.id=?1 AND s.organization_id=?2 AND s.status='active' AND c.status='active'").bind(String(body.staffId||''),auth.organizationId).first<{id:string;campus_id:string}>();
-  if(!staff||!auth.attendanceDeviceAdminCampuses?.has(staff.campus_id))return fail('An administrator for this campus must approve staff device pairing.',403);
+  if(!staff||(auth.activeCampusId&&staff.campus_id!==auth.activeCampusId)||!auth.attendanceDeviceAdminCampuses?.has(staff.campus_id))return fail('An administrator for this campus must approve staff device pairing.',403);
   const token=crypto.randomUUID()+crypto.randomUUID(),id=crypto.randomUUID(),expiresAt=Date.now()+600000;
   await env.DB.prepare('INSERT INTO biometric_device_invites(id,organization_id,campus_id,staff_id,token_hash,created_by,expires_at) VALUES(?1,?2,?3,?4,?5,?6,?7)').bind(id,auth.organizationId,staff.campus_id,staff.id,await hash(token),auth.userId,expiresAt).run();
   return Response.json({url:new URL('/attendance-device',request.url).toString()+'#enroll='+token,expiresAt},{headers:{'cache-control':'no-store'}});

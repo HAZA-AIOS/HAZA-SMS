@@ -9,10 +9,13 @@ const clean = (v: unknown, n = 500) => typeof v === "string" ? v.trim().slice(0,
 export async function GET(request: Request) {
   const auth = await authorize("examinations.view");
   if (!auth) return Response.json({ error: "You do not have permission to view results." }, { status: 403 });
-  const campusId = auth.activeCampusId ?? auth.campuses[0]?.id;
-  if (!campusId) return Response.json({ error: "Select an active campus." }, { status: 400 });
-  const denied = await requireCampusAccess(auth, campusId, "results.view");
-  if (denied) return denied;
+  const campusId = auth.activeCampusId || "";
+  const visibleCampusIds = campusId ? [campusId] : [...auth.allowedCampusIds];
+  const campusScope = JSON.stringify(visibleCampusIds);
+  if (campusId) {
+    const denied = await requireCampusAccess(auth, campusId, "results.view");
+    if (denied) return denied;
+  }
   const assessmentId = new URL(request.url).searchParams.get("assessmentId")?.slice(0, 80) || "";
   const assessments = await env.DB.prepare(`
     SELECT a.*,c.name class_name,se.name section_name,s.name subject_name,t.name term_name,y.name academic_year_name,
@@ -27,8 +30,8 @@ export async function GET(request: Request) {
     JOIN subjects s ON s.id=a.subject_id LEFT JOIN academic_terms t ON t.id=a.term_id JOIN academic_years y ON y.id=a.academic_year_id
     LEFT JOIN users u1 ON u1.id=a.submitted_by LEFT JOIN users u2 ON u2.id=a.approved_by LEFT JOIN users u3 ON u3.id=a.published_by
     LEFT JOIN assessment_marks m ON m.assessment_id=a.id AND m.organization_id=a.organization_id
-    WHERE a.organization_id=?1 AND a.campus_id=?2 GROUP BY a.id ORDER BY a.assessment_date DESC,a.title
-  `).bind(auth.organizationId, campusId).all();
+    WHERE a.organization_id=?1 AND a.campus_id IN (SELECT value FROM json_each(?2)) GROUP BY a.id ORDER BY a.assessment_date DESC,a.title
+  `).bind(auth.organizationId, campusScope).all();
   if(teachingOnly(auth)){
     const scopes=await teachingScopes(env.DB,auth);
     assessments.results=assessments.results.filter(row=>coversTeaching(scopes,row));
@@ -41,9 +44,9 @@ export async function GET(request: Request) {
       SELECT m.student_id,s.admission_number,s.first_name,s.last_name,e.roll_number,m.obtained_marks,m.percentage,m.grade_label,m.is_passing,m.is_absent,m.teacher_remarks
       FROM assessment_marks m JOIN students s ON s.id=m.student_id AND s.organization_id=m.organization_id
       JOIN enrollments e ON e.id=m.enrollment_id AND e.organization_id=m.organization_id
-      WHERE m.organization_id=?1 AND m.campus_id=?2 AND m.assessment_id=?3
+      WHERE m.organization_id=?1 AND m.campus_id IN (SELECT value FROM json_each(?2)) AND m.assessment_id=?3
       ORDER BY CAST(e.roll_number AS INTEGER),s.first_name,s.last_name
-    `).bind(auth.organizationId, campusId, assessmentId).all()).results;
+    `).bind(auth.organizationId, campusScope, assessmentId).all()).results;
   }
   return Response.json({
     campusId, assessments: assessments.results, roster,

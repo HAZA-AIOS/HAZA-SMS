@@ -9,3 +9,24 @@ test('search and scoped collection loading enforce fee permission and campus',as
 test('voucher number and guardian CNIC search return linked authorized context',async()=>{const t=fixture();try{t.sql.exec("UPDATE guardians SET national_id='12345-1234567-1' WHERE id='g1'");const byVoucher=await t.search.GET(req({q:'i1',mode:'voucher'}));assert.equal(byVoucher.status,200);const v=await byVoucher.json();assert.equal(v.groups.length,1);assert.equal(v.groups[0].children[0].invoices[0].id,'i1');assert.ok('paid_amount' in v.groups[0].children[0].invoices[0]);assert.ok(v.groups[0].children[0].guardian_name);const g=await(await t.search.GET(req({q:'12345-1234567-1',mode:'guardian'}))).json();assert.equal(g.groups[0].id,'g1');assert.equal(g.groups[0].children.length,2);assert.ok(!JSON.stringify(g).includes('12345-1234567-1'));}finally{t.sql.close();}});
 
 test('guardian name and CNIC retain all linked children when balances are zero',async()=>{const t=fixture();try{t.sql.exec("UPDATE guardians SET national_id='12345-1234567-1' WHERE id='g1';UPDATE fee_invoices SET subtotal=2500,paid_amount=2500,balance_amount=0,status='paid' WHERE organization_id='org';INSERT INTO students(id,organization_id,home_campus_id,admission_number,first_name) VALUES('no-invoice','org','campus','S3','Third');INSERT INTO student_guardians(student_id,guardian_id,relationship)VALUES('no-invoice','g1','Parent')");for(const q of ['Parent One','12345-1234567-1']){const d=await(await t.search.GET(req({q,mode:'guardian'}))).json();assert.equal(d.groups.length,1);assert.equal(d.groups[0].children.length,3);assert.equal(d.groups[0].children.find(c=>c.id==='no-invoice').invoices.length,0);assert.equal(d.groups[0].children.find(c=>c.id==='student').invoices[0].balance_amount,0);}const scope=encodeURIComponent(JSON.stringify(['i1','i2','foreign-i']));const view=await(await t.collections.GET(new Request('https://school.test/api/fees/collections?includeSettled=1&invoiceIds='+scope))).json();assert.deepEqual(view.invoices.map(i=>i.id).sort(),['i1','i2']);assert.equal(view.invoices[0].paid_amount,2500);const legacy=await(await t.collections.GET(new Request('https://school.test/api/fees/collections'))).json();assert.equal(legacy.invoices.length,0);}finally{t.sql.close();}});
+
+test('All campuses includes both campus registers while a selected campus limits search, collection and reconciliation',async()=>{
+ const t=fixture();
+ try{
+  t.sql.exec("UPDATE campuses SET is_main=1 WHERE id='campus'; INSERT INTO students(id,organization_id,home_campus_id,admission_number,first_name) VALUES('second','org','campus2','S3','Second'); INSERT INTO fee_invoices(id,organization_id,campus_id,student_id,academic_year_id,fee_assignment_id,invoice_number,billing_month,issued_on,due_on,total_amount,balance_amount,created_by,status) VALUES('second-invoice','org','campus2','second','year','FA','Second campus voucher','2026-04','2026-04-01','2026-04-10',500,500,'teacher','unpaid'); INSERT INTO financial_accounts(id,organization_id,campus_id,name,code,account_type,opening_balance,created_by) VALUES('legacy-main','org',NULL,'Main till','MT','cash',200,'teacher'),('second-till','org','campus2','Second till','ST','cash',300,'teacher')");
+  const auth={authorize:async()=>t.getAuth(),requireCampusAccess:async(a,c)=>a.allowedCampusIds.has(c)?null:new Response(null,{status:403})};
+  const worker={'cloudflare:workers':{env:t.env}};
+  const reconciliation=load(read('app/api/fees/reconciliation/route.ts'),{...worker,'../../../../lib/authorization':auth,'../../../../lib/security':{},'../../../../lib/finance-cash-cutoff':load(read('lib/finance-cash-cutoff.ts'),worker),'../../../../lib/finance-cash':{ensurePayrollCashAccountSchema:async()=>{await t.env.DB.prepare("CREATE TABLE IF NOT EXISTS finance_cash_cutoff(organization_id TEXT,campus_id TEXT,account_id TEXT,amount INTEGER,cutoff_date TEXT)").run()}}});
+  const access={organizationWide:true,allowedCampusIds:new Set(['campus','campus2']),campuses:[{id:'campus'},{id:'campus2'}]};
+  for(const [campus,expected] of [['campus',['i1','i2']],['campus2',['second-invoice']],[null,['i1','i2','second-invoice']]]){
+   t.setAuth({...access,activeCampusId:campus});
+   const list=await (await t.collections.GET(req({}))).json();assert.deepEqual(list.invoices.map(i=>i.id).sort(),expected);
+   const search=await (await t.search.GET(req({q:'S3'}))).json();assert.equal(search.groups.length,campus==='campus'?0:1);
+   const path=campus==='campus2'?req({campusId:'campus'}):req({});
+   const response=await reconciliation.GET(path);assert.equal(response.status,200);const recon=await response.json();
+   assert.equal(recon.accounts.reduce((sum,a)=>sum+Number(a.system_balance),0),campus==='campus'?200:campus==='campus2'?300:500);
+  }
+  t.setAuth({organizationWide:false,activeCampusId:null});
+  assert.equal((await t.collections.GET(req({}))).status,400);
+ }finally{t.sql.close();}
+});

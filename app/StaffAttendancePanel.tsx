@@ -242,7 +242,7 @@ export default function StaffAttendancePanel({
                 void load(date, e.target.value, month);
               }}
             >
-              <option value="">{data.selfService?"My campus":"All campuses"}</option>
+              {!initial.campusId&&<option value="">{data.selfService?"My campus":"All campuses"}</option>}
               {data.campuses.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.name}

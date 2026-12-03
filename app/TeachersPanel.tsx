@@ -3,6 +3,7 @@ import SearchFirstList from "./SearchFirstList";
 import { FormEvent, useState } from "react";
 import { cn, moduleSurface } from "./ui/TailwindPrimitives";
 export type TeachersData = {
+  activeCampusId?: string | null;
   assignments: Array<Record<string, unknown>>;
   classTeachers: Array<Record<string, unknown>>;
   curriculumCoverage?: Array<Record<string, unknown>>;
@@ -65,7 +66,7 @@ export default function TeachersPanel({
     [editing, setEditing] = useState<Record<string, unknown> | null>(null),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
-    [campus, setCampus] = useState(""),
+    [campus, setCampus] = useState(initial.activeCampusId ?? ""),
     [formCampus, setFormCampus] = useState(initial.campuses[0]?.id ?? ""),
     [formClass, setFormClass] = useState(""),
     [selectedClass, setSelectedClass] = useState(initial.classes[0]?.id ?? ""),
@@ -302,7 +303,7 @@ export default function TeachersPanel({
                 void reload(e.target.value, year);
               }}
             >
-              <option value="">All campuses</option>
+              {!initial.activeCampusId && <option value="">All campuses</option>}
               {data.campuses.map((v) => (
                 <option value={v.id} key={v.id}>
                   {v.name}

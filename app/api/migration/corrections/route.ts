@@ -9,7 +9,7 @@ async function context(request:Request){
  if(!auth?.organizationWide||!auth.permissions.has('settings.edit')||!auth.permissions.has('staff.financial'))return {error:Response.json({error:'Organization-wide migration and staff financial permissions are required.'},{status:403})};
  const reference=(new URL(request.url).searchParams.get('reference')||'').trim().toUpperCase();
  if(!reference||reference.length>40)return {error:Response.json({error:'Enter the exact employee number.'},{status:400})};
- const person=await personFor(env.DB,auth.organizationId,'staff',reference);if(!person)return {error:Response.json({error:'Employee not found.'},{status:404})};
+ const person=await personFor(env.DB,auth.organizationId,'staff',reference);if(!person || (auth.activeCampusId && person.campus_id!==auth.activeCampusId))return {error:Response.json({error:'Employee not found.'},{status:404})};
  const denied=await requireCampusAccess(auth,person.campus_id,'migration.correct');if(denied)return {error:denied};
  return {auth,person};
 }

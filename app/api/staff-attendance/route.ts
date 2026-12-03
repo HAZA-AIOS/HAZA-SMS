@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   const registered = personal ? await env.DB.prepare("SELECT campus_id FROM staff WHERE id=?1 AND organization_id=?2 AND status='active'").bind(auth.linkedStaffId || "__unlinked_staff__",auth.organizationId).first<{campus_id:string}>() : null;
   const u = new URL(request.url),
     day = u.searchParams.get("date") || new Date().toISOString().slice(0, 10),
-    campus = personal ? registered?.campus_id || "__unlinked_campus__" : u.searchParams.get("campusId") || auth.activeCampusId || (auth.organizationWide ? "" : "__unlinked_campus__"),
+    campus = personal ? registered?.campus_id || "__unlinked_campus__" : auth.activeCampusId || (auth.organizationWide ? u.searchParams.get("campusId") || "" : "__unlinked_campus__"),
     month = u.searchParams.get("month") || day.slice(0, 7),
     campusSql = campus ? " AND s.campus_id=?3" : "",
     selfPosition = campus ? 4 : 3,
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
     env.DB.prepare(
       `SELECT x.*,s.employee_number,s.first_name,s.last_name,a.attendance_date FROM staff_attendance_corrections x JOIN staff s ON s.id=x.staff_id JOIN staff_attendance a ON a.id=x.attendance_id WHERE x.organization_id=?1 AND (?2='' OR x.staff_id=?2) AND (?3='' OR s.campus_id=?3) ORDER BY CASE x.status WHEN 'pending' THEN 0 ELSE 1 END,x.created_at DESC LIMIT 50`,
     )
-      .bind(auth.organizationId, auth.linkedStaffId || "", campus)
+      .bind(auth.organizationId, auth.linkedStaffId || "", personal ? campus : auth.activeCampusId || (auth.organizationWide ? "" : "__unlinked_campus__"))
       .all(),
     env.DB.prepare(
       "SELECT c.id,c.name FROM campuses c WHERE c.organization_id=?1 AND c.status='active' AND (?2='' OR EXISTS (SELECT 1 FROM staff s WHERE s.id=?2 AND s.campus_id=c.id)) AND (?3='' OR c.id=?3) ORDER BY c.is_main DESC,c.name",

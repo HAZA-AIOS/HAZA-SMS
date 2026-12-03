@@ -12,15 +12,16 @@ export const dynamic = "force-dynamic";
 const clean = (v: unknown, n = 500) =>
     typeof v === "string" ? v.trim().slice(0, n) : "",
   iso = /^\d{4}-\d{2}-\d{2}$/;
+const accountCampusSql = "coalesce(a.campus_id,(SELECT main.id FROM campuses main WHERE main.organization_id=a.organization_id AND main.is_main=1 LIMIT 1))";
 const accountBalanceSql = `SELECT a.id,a.name,a.account_type,a.opening_balance
- +${cashCutoffAmount("?3")}
- +coalesce((SELECT sum(p.amount) FROM fee_payments p WHERE p.organization_id=a.organization_id AND p.campus_id=?2 AND p.financial_account_id=a.id AND p.status='posted' AND p.payment_date<=?3),0)
- +coalesce((SELECT sum(i.amount) FROM income_entries i WHERE i.organization_id=a.organization_id AND i.campus_id=?2 AND i.financial_account_id=a.id AND i.status='posted' AND i.income_date<=?3),0)
- -coalesce((SELECT sum(e.amount) FROM expenses e WHERE e.organization_id=a.organization_id AND e.campus_id=?2 AND e.financial_account_id=a.id AND e.status='posted' AND e.expense_date<=?3),0)
- -coalesce((SELECT sum(x.amount) FROM payroll_payments x WHERE x.organization_id=a.organization_id AND x.campus_id=?2 AND x.financial_account_id=a.id AND x.payment_date<=?3),0)
- -coalesce((SELECT sum(t.amount) FROM bank_deposit_transfers t WHERE t.organization_id=a.organization_id AND t.campus_id=?2 AND t.source_account_id=a.id AND t.status='posted' AND t.deposit_date<=?3),0)
- +coalesce((SELECT sum(t.amount) FROM bank_deposit_transfers t WHERE t.organization_id=a.organization_id AND t.campus_id=?2 AND t.target_account_id=a.id AND t.status='posted' AND t.deposit_date<=?3),0) system_balance
- FROM financial_accounts a WHERE a.organization_id=?1 AND (a.campus_id IS NULL OR a.campus_id=?2) AND a.status='active'`;
+ +${cashCutoffAmount("?3", accountCampusSql)}
+ +coalesce((SELECT sum(p.amount) FROM fee_payments p WHERE p.organization_id=a.organization_id AND p.campus_id=${accountCampusSql} AND p.financial_account_id=a.id AND p.status='posted' AND p.payment_date<=?3),0)
+ +coalesce((SELECT sum(i.amount) FROM income_entries i WHERE i.organization_id=a.organization_id AND i.campus_id=${accountCampusSql} AND i.financial_account_id=a.id AND i.status='posted' AND i.income_date<=?3),0)
+ -coalesce((SELECT sum(e.amount) FROM expenses e WHERE e.organization_id=a.organization_id AND e.campus_id=${accountCampusSql} AND e.financial_account_id=a.id AND e.status='posted' AND e.expense_date<=?3),0)
+ -coalesce((SELECT sum(x.amount) FROM payroll_payments x WHERE x.organization_id=a.organization_id AND x.campus_id=${accountCampusSql} AND x.financial_account_id=a.id AND x.payment_date<=?3),0)
+ -coalesce((SELECT sum(t.amount) FROM bank_deposit_transfers t WHERE t.organization_id=a.organization_id AND t.campus_id=${accountCampusSql} AND t.source_account_id=a.id AND t.status='posted' AND t.deposit_date<=?3),0)
+ +coalesce((SELECT sum(t.amount) FROM bank_deposit_transfers t WHERE t.organization_id=a.organization_id AND t.campus_id=${accountCampusSql} AND t.target_account_id=a.id AND t.status='posted' AND t.deposit_date<=?3),0) system_balance
+ FROM financial_accounts a WHERE a.organization_id=?1 AND (?2 IS NULL OR ${accountCampusSql}=?2) AND a.status='active'`;
 
 export async function GET(request: Request) {
   const auth = await authorize("finance.reports");
@@ -28,18 +29,16 @@ export async function GET(request: Request) {
   await ensurePayrollCashAccountSchema();
   const url = new URL(request.url),
     campusId =
-      clean(url.searchParams.get("campusId")) ||
-      auth.activeCampusId ||
-      auth.campuses[0]?.id,
+      auth.activeCampusId || clean(url.searchParams.get("campusId")) || null,
     asOf =
       clean(url.searchParams.get("asOf"), 10) ||
       new Date().toISOString().slice(0, 10);
-  if (!campusId || !iso.test(asOf))
+  if ((!campusId && !auth.organizationWide) || !iso.test(asOf))
     return Response.json(
       { error: "Select a campus and reporting date." },
       { status: 400 },
     );
-  const denied = await requireCampusAccess(auth, campusId, "finance.reports");
+  const denied = campusId && await requireCampusAccess(auth, campusId, "finance.reports");
   if (denied) return denied;
   const [
     accounts,
@@ -57,47 +56,47 @@ export async function GET(request: Request) {
       .bind(auth.organizationId, campusId, asOf)
       .all(),
     env.DB.prepare(
-      "SELECT payment_method,count(*) transaction_count,sum(amount) amount FROM fee_payments WHERE organization_id=?1 AND campus_id=?2 AND status='posted' AND payment_date<=?3 GROUP BY payment_method ORDER BY amount DESC",
+      "SELECT payment_method,count(*) transaction_count,sum(amount) amount FROM fee_payments WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2) AND status='posted' AND payment_date<=?3 GROUP BY payment_method ORDER BY amount DESC",
     )
       .bind(auth.organizationId, campusId, asOf)
       .all(),
     env.DB.prepare(
-      "SELECT p.received_by,u.display_name cashier,count(*) receipt_count,sum(p.amount) collected,max(p.payment_date) last_collection FROM fee_payments p LEFT JOIN users u ON u.id=p.received_by WHERE p.organization_id=?1 AND p.campus_id=?2 AND p.status='posted' AND p.payment_date<=?3 GROUP BY p.received_by,u.display_name ORDER BY collected DESC",
+      "SELECT p.received_by,u.display_name cashier,count(*) receipt_count,sum(p.amount) collected,max(p.payment_date) last_collection FROM fee_payments p LEFT JOIN users u ON u.id=p.received_by WHERE p.organization_id=?1 AND (?2 IS NULL OR p.campus_id=?2) AND p.status='posted' AND p.payment_date<=?3 GROUP BY p.received_by,u.display_name ORDER BY collected DESC",
     )
       .bind(auth.organizationId, campusId, asOf)
       .all(),
     env.DB.prepare(
-      "SELECT CASE WHEN julianday(?3)-julianday(due_on)<=30 THEN '0-30' WHEN julianday(?3)-julianday(due_on)<=60 THEN '31-60' WHEN julianday(?3)-julianday(due_on)<=90 THEN '61-90' ELSE '90+' END bucket,count(*) invoice_count,sum(balance_amount) balance FROM fee_invoices WHERE organization_id=?1 AND campus_id=?2 AND status IN ('unpaid','partial') AND balance_amount>0 AND due_on<=?3 GROUP BY bucket ORDER BY CASE bucket WHEN '0-30' THEN 1 WHEN '31-60' THEN 2 WHEN '61-90' THEN 3 ELSE 4 END",
+      "SELECT CASE WHEN julianday(?3)-julianday(due_on)<=30 THEN '0-30' WHEN julianday(?3)-julianday(due_on)<=60 THEN '31-60' WHEN julianday(?3)-julianday(due_on)<=90 THEN '61-90' ELSE '90+' END bucket,count(*) invoice_count,sum(balance_amount) balance FROM fee_invoices WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2) AND status IN ('unpaid','partial') AND balance_amount>0 AND due_on<=?3 GROUP BY bucket ORDER BY CASE bucket WHEN '0-30' THEN 1 WHEN '31-60' THEN 2 WHEN '61-90' THEN 3 ELSE 4 END",
     )
       .bind(auth.organizationId, campusId, asOf)
       .all(),
     env.DB.prepare(
-      "SELECT payment_date,payment_method,coalesce(reference_number,'') reference_number,amount,count(*) duplicate_count FROM fee_payments WHERE organization_id=?1 AND campus_id=?2 AND status='posted' GROUP BY payment_date,payment_method,coalesce(reference_number,''),amount HAVING count(*)>1 ORDER BY payment_date DESC LIMIT 50",
+      "SELECT payment_date,payment_method,coalesce(reference_number,'') reference_number,amount,count(*) duplicate_count FROM fee_payments WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2) AND status='posted' GROUP BY campus_id,payment_date,payment_method,coalesce(reference_number,''),amount HAVING count(*)>1 ORDER BY payment_date DESC LIMIT 50",
     )
       .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT id,receipt_number,payment_date,payment_method,amount FROM fee_payments WHERE organization_id=?1 AND campus_id=?2 AND status='posted' AND payment_method!='cash' AND trim(coalesce(reference_number,''))='' ORDER BY payment_date DESC LIMIT 50",
+      "SELECT id,receipt_number,payment_date,payment_method,amount FROM fee_payments WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2) AND status='posted' AND payment_method!='cash' AND trim(coalesce(reference_number,''))='' ORDER BY payment_date DESC LIMIT 50",
     )
       .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT c.*,a.name account_name,u.display_name requested_by_name,v.display_name approved_by_name FROM financial_reconciliation_closings c JOIN financial_accounts a ON a.id=c.financial_account_id LEFT JOIN users u ON u.id=c.requested_by LEFT JOIN users v ON v.id=c.approved_by WHERE c.organization_id=?1 AND c.campus_id=?2 ORDER BY c.closing_date DESC,c.created_at DESC LIMIT 100",
+      "SELECT c.*,a.name account_name,u.display_name requested_by_name,v.display_name approved_by_name FROM financial_reconciliation_closings c JOIN financial_accounts a ON a.id=c.financial_account_id LEFT JOIN users u ON u.id=c.requested_by LEFT JOIN users v ON v.id=c.approved_by WHERE c.organization_id=?1 AND (?2 IS NULL OR c.campus_id=?2) ORDER BY c.closing_date DESC,c.created_at DESC LIMIT 100",
     )
       .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT d.*,s.name source_name,t.name target_name,u.display_name created_by_name FROM bank_deposit_transfers d JOIN financial_accounts s ON s.id=d.source_account_id JOIN financial_accounts t ON t.id=d.target_account_id LEFT JOIN users u ON u.id=d.created_by WHERE d.organization_id=?1 AND d.campus_id=?2 ORDER BY d.deposit_date DESC,d.created_at DESC LIMIT 100",
+      "SELECT d.*,s.name source_name,t.name target_name,u.display_name created_by_name FROM bank_deposit_transfers d JOIN financial_accounts s ON s.id=d.source_account_id JOIN financial_accounts t ON t.id=d.target_account_id LEFT JOIN users u ON u.id=d.created_by WHERE d.organization_id=?1 AND (?2 IS NULL OR d.campus_id=?2) ORDER BY d.deposit_date DESC,d.created_at DESC LIMIT 100",
     )
       .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT l.*,u.display_name requested_by_name,v.display_name approved_by_name FROM financial_period_locks l LEFT JOIN users u ON u.id=l.requested_by LEFT JOIN users v ON v.id=l.approved_by WHERE l.organization_id=?1 AND l.campus_id=?2 ORDER BY l.period_end DESC,l.created_at DESC LIMIT 100",
+      "SELECT l.*,u.display_name requested_by_name,v.display_name approved_by_name FROM financial_period_locks l LEFT JOIN users u ON u.id=l.requested_by LEFT JOIN users v ON v.id=l.approved_by WHERE l.organization_id=?1 AND (?2 IS NULL OR l.campus_id=?2) ORDER BY l.period_end DESC,l.created_at DESC LIMIT 100",
     )
       .bind(auth.organizationId, campusId)
       .all(),
     env.DB.prepare(
-      "SELECT coalesce((SELECT round(sum(amount)/3.0) FROM fee_payments WHERE organization_id=?1 AND campus_id=?2 AND status='posted' AND payment_date BETWEEN date(?3,'-89 days') AND ?3),0) expected_next_30,coalesce((SELECT sum(balance_amount) FROM fee_invoices WHERE organization_id=?1 AND campus_id=?2 AND status IN ('unpaid','partial') AND due_on BETWEEN date(?3,'+1 day') AND date(?3,'+30 days')),0) scheduled_next_30",
+      "SELECT coalesce((SELECT round(sum(amount)/3.0) FROM fee_payments WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2) AND status='posted' AND payment_date BETWEEN date(?3,'-89 days') AND ?3),0) expected_next_30,coalesce((SELECT sum(balance_amount) FROM fee_invoices WHERE organization_id=?1 AND (?2 IS NULL OR campus_id=?2) AND status IN ('unpaid','partial') AND due_on BETWEEN date(?3,'+1 day') AND date(?3,'+30 days')),0) scheduled_next_30",
     )
       .bind(auth.organizationId, campusId, asOf)
       .first(),
@@ -116,8 +115,8 @@ export async function GET(request: Request) {
       deposits: deposits.results,
       locks: locks.results,
       forecast,
-      canManage: auth.permissions.has("finance.accounts"),
-      canApprove: auth.permissions.has("finance.approve"),
+      canManage: Boolean(campusId) && auth.permissions.has("finance.accounts"),
+      canApprove: Boolean(campusId) && auth.permissions.has("finance.approve"),
     },
     { headers: { "cache-control": "private, no-store" } },
   );
@@ -149,6 +148,7 @@ export async function POST(request: Request) {
       { error: "You do not have permission." },
       { status: 403 },
     );
+  if (auth.activeCampusId && campusId !== auth.activeCampusId) return Response.json({error:"Choose the selected campus."},{status:403});
   const denied = await requireCampusAccess(auth, campusId, permission);
   if (denied) return denied;
   if (action === "closing_request") {

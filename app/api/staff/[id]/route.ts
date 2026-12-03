@@ -12,7 +12,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params,
     record = await env.DB.prepare("SELECT s.*,c.name campus_name FROM staff s JOIN campuses c ON c.id=s.campus_id WHERE s.id=?1 AND s.organization_id=?2").bind(id, auth.organizationId).first<Record<string, unknown>>();
   if (!record) return Response.json({ error: "Staff member not found." }, { status: 404 });
-  const denied=await requireCampusAccess(auth,String(record.campus_id),"staff.profile");if(denied)return denied;
+  const denied=auth.activeCampusId && auth.activeCampusId!==record.campus_id ? Response.json({error:"Record not found in this campus."},{status:404}) : await requireCampusAccess(auth,String(record.campus_id),"staff.profile");if(denied)return denied;
   if (!auth.permissions.has("staff.financial")) {
     delete record.bank_name;
     delete record.bank_account_title;

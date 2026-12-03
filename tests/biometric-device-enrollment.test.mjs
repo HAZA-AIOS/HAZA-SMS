@@ -138,3 +138,18 @@ test('only the active student device can write a draft mark, including when repl
   }finally{t.sql.close();}
  }
 });
+
+test('biometric rosters, campus reports and device controls follow the selected campus',async()=>{
+ const t=fixture();
+ try{
+  t.sql.exec("INSERT INTO campuses(id,organization_id,name,code) VALUES('h','org','Hadi','H'); INSERT INTO staff(id,organization_id,campus_id,employee_number,first_name,phone,designation,joined_on,created_by) VALUES('h1','org','h','H1','Hadi staff','000','Teacher','2026-01-01','admin');");
+  t.setAuth({activeCampusId:'h',allowedCampusIds:new Set(['h','campus']),attendanceDeviceAdminCampuses:new Set(['h','campus'])});
+  const view=async(query='')=>(await t.general.GET(new Request('https://school.test/api/biometrics'+query))).json();
+  const selected=await view('?campusId=campus');
+  assert.deepEqual(selected.staff.map(s=>s.id),['h1']);assert.deepEqual(selected.reports.map(r=>r.campus_id),['h']);assert.equal(selected.canViewAll,false);
+  t.setAuth({activeCampusId:null});
+  const all=await view();assert.equal(all.collective,true);assert.equal(all.canManageDevices,false);
+  assert.deepEqual(all.staff.map(s=>s.id).sort(),['h1','peer','staff']);assert.equal(all.reports.length,2);
+  const target=await view('?campusId=h');assert.equal(target.canManageDevices,true);assert.deepEqual(target.staff.map(s=>s.id),['h1']);
+ }finally{t.sql.close();}
+});

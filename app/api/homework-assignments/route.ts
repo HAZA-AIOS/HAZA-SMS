@@ -72,7 +72,7 @@ async function ownedAssignment(auth: AuthzContext, id: string) {
       activity_type: string;
       created_by: string;
     }>();
-  if (!row || !canAccessCampus(auth, row.campus_id)) return null;
+  if (!row || (auth.activeCampusId && auth.activeCampusId !== row.campus_id) || !canAccessCampus(auth, row.campus_id)) return null;
   if (
     teacherScoped(auth) &&
     (row.created_by !== auth.userId ||
@@ -126,10 +126,10 @@ export async function GET(request: Request) {
       ? "homework"
       : "assignment";
   const restricted = teacherScoped(auth),
-    campusId = auth.activeCampusId || "",
+    campusId = auth.activeCampusId || (auth.organizationWide ? "" : "__no_dashboard_campus__"),
     staffId = auth.linkedStaffId || "";
   const scope = restricted
-    ? " AND EXISTS (SELECT 1 FROM teacher_subject_assignments ta WHERE ta.organization_id=x.organization_id AND ta.staff_id=?4 AND ta.class_id=x.class_id AND ta.subject_id=x.subject_id AND (ta.section_id IS NULL OR x.section_id IS NULL OR ta.section_id=x.section_id) AND ta.status='active')"
+    ? " AND EXISTS (SELECT 1 FROM teacher_subject_assignments ta WHERE ta.organization_id=x.organization_id AND ta.staff_id=?4 AND ta.campus_id=x.campus_id AND ta.academic_year_id=x.academic_year_id AND ta.class_id=x.class_id AND ta.subject_id=x.subject_id AND (ta.section_id IS NULL OR x.section_id IS NULL OR ta.section_id=x.section_id) AND ta.status='active')"
     : "";
   const bindings = restricted
     ? [auth.organizationId, campusId, kind, staffId]
@@ -156,36 +156,36 @@ export async function GET(request: Request) {
       .all(),
     restricted
       ? env.DB.prepare(
-          "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.campus_id,cl.academic_year_id FROM teacher_subject_assignments ta JOIN classes cl ON cl.id=ta.class_id AND cl.organization_id=ta.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE ta.organization_id=?1 AND ta.staff_id=?2 AND ta.status='active' GROUP BY cl.id ORDER BY g.sort_order,cl.sort_order,cl.name",
+          "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.campus_id,cl.academic_year_id FROM teacher_subject_assignments ta JOIN classes cl ON cl.id=ta.class_id AND cl.organization_id=ta.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE ta.organization_id=?1 AND ta.staff_id=?2 AND ta.status='active' AND (?3='' OR ta.campus_id=?3) GROUP BY cl.id ORDER BY g.sort_order,cl.sort_order,cl.name",
         )
-          .bind(auth.organizationId, staffId)
+          .bind(auth.organizationId, staffId, campusId)
           .all()
       : env.DB.prepare(
-          "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.campus_id,cl.academic_year_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' ORDER BY g.sort_order,cl.sort_order,cl.name",
+          "SELECT cl.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name ELSE g.name||' — '||cl.name END name,cl.campus_id,cl.academic_year_id FROM classes cl LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE cl.organization_id=?1 AND cl.status='active' AND (?2='' OR cl.campus_id IS NULL OR cl.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,cl.name",
         )
-          .bind(auth.organizationId)
+          .bind(auth.organizationId, campusId)
           .all(),
     restricted
       ? env.DB.prepare(
-          "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id,se.campus_id FROM teacher_subject_assignments ta JOIN sections se ON se.class_id=ta.class_id AND se.organization_id=ta.organization_id AND (ta.section_id IS NULL OR ta.section_id=se.id) JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE ta.organization_id=?1 AND ta.staff_id=?2 AND ta.status='active' AND se.status='active' GROUP BY se.id ORDER BY g.sort_order,cl.sort_order,se.name",
+          "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id,se.campus_id FROM teacher_subject_assignments ta JOIN sections se ON se.class_id=ta.class_id AND se.organization_id=ta.organization_id AND (ta.section_id IS NULL OR ta.section_id=se.id) JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE ta.organization_id=?1 AND ta.staff_id=?2 AND ta.status='active' AND se.status='active' AND se.campus_id=ta.campus_id AND (?3='' OR ta.campus_id=?3) GROUP BY se.id ORDER BY g.sort_order,cl.sort_order,se.name",
         )
-          .bind(auth.organizationId, staffId)
+          .bind(auth.organizationId, staffId, campusId)
           .all()
       : env.DB.prepare(
-          "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id,se.campus_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.status='active' ORDER BY g.sort_order,cl.sort_order,se.name",
+          "SELECT se.id,CASE WHEN g.name IS NULL OR g.name='' THEN cl.name||' — '||se.name ELSE g.name||' — '||cl.name||' — '||se.name END name,se.class_id,se.campus_id FROM sections se JOIN classes cl ON cl.id=se.class_id AND cl.organization_id=se.organization_id LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=cl.organization_id WHERE se.organization_id=?1 AND se.status='active' AND (?2='' OR se.campus_id=?2) ORDER BY g.sort_order,cl.sort_order,se.name",
         )
-          .bind(auth.organizationId)
+          .bind(auth.organizationId, campusId)
           .all(),
     restricted
       ? env.DB.prepare(
-          "SELECT DISTINCT su.id,su.name,su.code FROM teacher_subject_assignments ta JOIN subjects su ON su.id=ta.subject_id WHERE ta.organization_id=?1 AND ta.staff_id=?2 AND ta.status='active' ORDER BY su.name",
+          "SELECT DISTINCT su.id,su.name,su.code FROM teacher_subject_assignments ta JOIN subjects su ON su.id=ta.subject_id WHERE ta.organization_id=?1 AND ta.staff_id=?2 AND ta.status='active' AND (?3='' OR ta.campus_id=?3) ORDER BY su.name",
         )
-          .bind(auth.organizationId, staffId)
+          .bind(auth.organizationId, staffId, campusId)
           .all()
       : env.DB.prepare(
-          "SELECT id,name,code FROM subjects WHERE organization_id=?1 AND status='active' ORDER BY name",
+          "SELECT id,name,code FROM subjects WHERE organization_id=?1 AND status='active' AND (?2='' OR campus_id IS NULL OR campus_id=?2) ORDER BY name",
         )
-          .bind(auth.organizationId)
+          .bind(auth.organizationId, campusId)
           .all(),
     env.DB.prepare(
       "SELECT id,title name FROM learning_resources WHERE organization_id=?1 AND status='published' AND (?2='' OR campus_id IS NULL OR campus_id=?2) ORDER BY title",
@@ -194,19 +194,19 @@ export async function GET(request: Request) {
       .all(),
     restricted
       ? env.DB.prepare(
-          "SELECT DISTINCT s.id,trim(s.first_name||' '||coalesce(s.last_name,'')) name,s.admission_number,e.campus_id,e.academic_year_id,e.class_id,e.section_id FROM students s JOIN enrollments e ON e.student_id=s.id AND e.organization_id=s.organization_id JOIN teacher_subject_assignments ta ON ta.organization_id=e.organization_id AND ta.staff_id=?2 AND ta.class_id=e.class_id AND (ta.section_id IS NULL OR ta.section_id=e.section_id) AND ta.status='active' WHERE s.organization_id=?1 AND s.enrollment_status='active' AND e.status='active' ORDER BY name",
+          "SELECT DISTINCT s.id,trim(s.first_name||' '||coalesce(s.last_name,'')) name,s.admission_number,e.campus_id,e.academic_year_id,e.class_id,e.section_id FROM students s JOIN enrollments e ON e.student_id=s.id AND e.organization_id=s.organization_id JOIN teacher_subject_assignments ta ON ta.organization_id=e.organization_id AND ta.staff_id=?2 AND ta.campus_id=e.campus_id AND ta.academic_year_id=e.academic_year_id AND ta.class_id=e.class_id AND (ta.section_id IS NULL OR ta.section_id=e.section_id) AND ta.status='active' WHERE s.organization_id=?1 AND s.enrollment_status='active' AND e.status='active' AND (?3='' OR e.campus_id=?3) ORDER BY name",
         )
-          .bind(auth.organizationId, staffId)
+          .bind(auth.organizationId, staffId, campusId)
           .all()
       : env.DB.prepare(
-          "SELECT s.id,trim(s.first_name||' '||coalesce(s.last_name,'')) name,s.admission_number,e.campus_id,e.academic_year_id,e.class_id,e.section_id FROM students s JOIN enrollments e ON e.student_id=s.id AND e.organization_id=s.organization_id WHERE s.organization_id=?1 AND s.enrollment_status='active' AND e.status='active' ORDER BY name",
+          "SELECT s.id,trim(s.first_name||' '||coalesce(s.last_name,'')) name,s.admission_number,e.campus_id,e.academic_year_id,e.class_id,e.section_id FROM students s JOIN enrollments e ON e.student_id=s.id AND e.organization_id=s.organization_id WHERE s.organization_id=?1 AND s.enrollment_status='active' AND e.status='active' AND (?2='' OR e.campus_id=?2) ORDER BY name",
         )
-          .bind(auth.organizationId)
+          .bind(auth.organizationId, campusId)
           .all(),
     env.DB.prepare(
-      "SELECT aa.id,aa.assignment_id,a.id asset_id,a.original_name,a.content_type,a.size_bytes FROM assignment_attachments aa JOIN storage_assets a ON a.id=aa.asset_id JOIN assignments x ON x.id=aa.assignment_id WHERE aa.organization_id=?1 AND x.kind=?2 ORDER BY aa.created_at",
+      "SELECT aa.id,aa.assignment_id,a.id asset_id,a.original_name,a.content_type,a.size_bytes FROM assignment_attachments aa JOIN storage_assets a ON a.id=aa.asset_id JOIN assignments x ON x.id=aa.assignment_id WHERE aa.organization_id=?1 AND x.organization_id=aa.organization_id AND x.kind=?2 AND (?3='' OR x.campus_id=?3) AND (?4='' OR EXISTS(SELECT 1 FROM teacher_subject_assignments ta WHERE ta.organization_id=x.organization_id AND ta.staff_id=?4 AND ta.campus_id=x.campus_id AND ta.academic_year_id=x.academic_year_id AND ta.class_id=x.class_id AND ta.subject_id=x.subject_id AND (ta.section_id IS NULL OR x.section_id IS NULL OR ta.section_id=x.section_id) AND ta.status='active')) ORDER BY aa.created_at",
     )
-      .bind(auth.organizationId, kind)
+      .bind(auth.organizationId, kind, campusId, restricted ? staffId : "")
       .all(),
   ]);
   return Response.json(
@@ -220,7 +220,7 @@ export async function GET(request: Request) {
       resources: resources.results,
       students: students.results,
       attachments: attachments.results,
-      campuses: auth.campuses,
+      campuses: auth.campuses.filter(campus => !campusId || campus.id === campusId),
       activeCampusId: auth.activeCampusId,
       canManage: auth.permissions.has("assignments.manage"),
       teacherScoped: restricted,

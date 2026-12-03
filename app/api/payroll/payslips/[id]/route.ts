@@ -11,7 +11,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const item = await env.DB.prepare(
     `SELECT i.*,p.name period_name,p.starts_on,p.ends_on,p.pay_date,p.status period_status,s.employee_number,s.first_name,s.last_name,s.designation,o.name school_name,os.address school_address,os.phone school_phone,c.name campus_name,cs.address campus_address FROM payroll_items i JOIN payroll_periods p ON p.id=i.payroll_period_id JOIN staff s ON s.id=i.staff_id JOIN organizations o ON o.id=i.organization_id LEFT JOIN organization_settings os ON os.organization_id=o.id JOIN campuses c ON c.id=i.campus_id LEFT JOIN campus_settings cs ON cs.campus_id=c.id WHERE i.id=?1 AND i.organization_id=?2`,
   ).bind(id, auth.organizationId).first<Record<string, unknown>>();
-  if (!item) return new Response("Payslip not found", { status: 404 });
+  if (!item || (auth.activeCampusId && item.campus_id !== auth.activeCampusId)) return new Response("Payslip not found", { status: 404 });
   const denied = await requireCampusAccess(auth, String(item.campus_id), "payroll.view");
   if (denied) return denied;
   const gross = Number(item.base_salary) + Number(item.earnings), totalDeductions = Number(item.deductions) + Number(item.absence_deduction);

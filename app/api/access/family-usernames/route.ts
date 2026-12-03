@@ -12,6 +12,10 @@ export async function POST(request: Request) {
   if (!auth?.organizationWide) return Response.json({error:"School-wide account administration is required."}, {status:403});
 
   const org = auth.organizationId;
+  const selectedCampus = auth.activeCampusId
+    ? await env.DB.prepare("SELECT code FROM campuses WHERE organization_id=?1 AND id=?2").bind(org,auth.activeCampusId).first<{code:string}>()
+    : null;
+  if(auth.activeCampusId && !selectedCampus)return Response.json({error:"Selected campus unavailable."},{status:404});
   const {results} = await env.DB.prepare(`
     SELECT a.id, a.username, a.account_type,
       COALESCE(
@@ -26,7 +30,7 @@ export async function POST(request: Request) {
     FROM managed_accounts a WHERE a.organization_id=?1 ORDER BY a.created_at,a.id
   `).bind(org).all<{id:string;username:string;account_type:string;campus_code:string|null}>();
   const names = new Set(results.map(row => row.username.toLowerCase()));
-  const parents = results.filter(row => row.account_type === "parent" && !/^.+-family-\d{7}$/i.test(row.username));
+  const parents = results.filter(row => row.account_type === "parent" && (!selectedCampus || row.campus_code===selectedCampus.code) && !/^.+-family-\d{7}$/i.test(row.username));
   const pending = parents.filter(row => !!row.campus_code);
   const batch = pending.slice(0, 30);
   try {

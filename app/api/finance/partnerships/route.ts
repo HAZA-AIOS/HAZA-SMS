@@ -22,17 +22,17 @@ export async function GET(request:Request){
   const auth=await authorize();
   if(!auth)return Response.json({error:"Authentication required."},{status:401});
   if(!auth.permissions.has("finance.accounts"))return Response.json({error:"Finance account access is required."},{status:403});
-  const campusId=new URL(request.url).searchParams.get("campusId")||auth.activeCampusId||auth.campuses[0]?.id;
-  if(!campusId)return Response.json({error:"Select a campus."},{status:400});
-  const denied=await requireCampusAccess(auth,campusId,"finance.accounts");if(denied)return denied;
+  const campusId=auth.activeCampusId||new URL(request.url).searchParams.get("campusId")||null;
+  if(!campusId&&!auth.organizationWide)return Response.json({error:"Select a campus."},{status:400});
+  const denied=campusId&&await requireCampusAccess(auth,campusId,"finance.accounts");if(denied)return denied;
   try{
     const [partners,entries]=await Promise.all([
-      env.DB.prepare(`SELECT p.id,p.name,p.share_percent,p.opening_capital,p.status,p.created_at,p.opening_capital+coalesce(sum(CASE WHEN e.status='posted' THEN CASE WHEN e.entry_type IN ('contribution','profit_share') THEN e.amount ELSE -e.amount END ELSE 0 END),0) current_capital FROM finance_partners p LEFT JOIN finance_partner_entries e ON e.partner_id=p.id AND e.organization_id=p.organization_id AND e.campus_id=p.campus_id WHERE p.organization_id=?1 AND p.campus_id=?2 GROUP BY p.id ORDER BY p.status='active' DESC,p.name`).bind(auth.organizationId,campusId).all(),
-      env.DB.prepare(`SELECT e.id,e.partner_id,p.name partner_name,e.entry_type,e.entry_date,e.amount,e.reference,e.description,e.status,e.created_at FROM finance_partner_entries e JOIN finance_partners p ON p.id=e.partner_id AND p.organization_id=e.organization_id AND p.campus_id=e.campus_id WHERE e.organization_id=?1 AND e.campus_id=?2 ORDER BY e.entry_date DESC,e.created_at DESC LIMIT 500`).bind(auth.organizationId,campusId).all(),
+      env.DB.prepare(`SELECT p.id,p.name,p.share_percent,p.opening_capital,p.status,p.created_at,p.opening_capital+coalesce(sum(CASE WHEN e.status='posted' THEN CASE WHEN e.entry_type IN ('contribution','profit_share') THEN e.amount ELSE -e.amount END ELSE 0 END),0) current_capital FROM finance_partners p LEFT JOIN finance_partner_entries e ON e.partner_id=p.id AND e.organization_id=p.organization_id AND e.campus_id=p.campus_id WHERE p.organization_id=?1 AND (?2 IS NULL OR p.campus_id=?2) GROUP BY p.id ORDER BY p.status='active' DESC,p.name`).bind(auth.organizationId,campusId).all(),
+      env.DB.prepare(`SELECT e.id,e.partner_id,p.name partner_name,e.entry_type,e.entry_date,e.amount,e.reference,e.description,e.status,e.created_at FROM finance_partner_entries e JOIN finance_partners p ON p.id=e.partner_id AND p.organization_id=e.organization_id AND p.campus_id=e.campus_id WHERE e.organization_id=?1 AND (?2 IS NULL OR e.campus_id=?2) ORDER BY e.entry_date DESC,e.created_at DESC LIMIT 500`).bind(auth.organizationId,campusId).all(),
     ]);
-    return Response.json({schemaReady:true,campusId,partners:partners.results,entries:entries.results,canInitializeSchema:auth.organizationWide&&auth.permissions.has("settings.edit"),ledgerNote:"Partner equity entries are kept separate from cash, income, and expense registers. Record a matching cash transaction in the relevant register whenever money actually moves."},{headers:{"cache-control":"private, no-store"}});
+    return Response.json({schemaReady:true,campusId,partners:partners.results,entries:entries.results,canInitializeSchema:Boolean(campusId)&&auth.organizationWide&&auth.permissions.has("settings.edit"),ledgerNote:"Partner equity entries are kept separate from cash, income, and expense registers. Record a matching cash transaction in the relevant register whenever money actually moves."},{headers:{"cache-control":"private, no-store"}});
   }catch(error){
-    if(String(error).toLowerCase().includes("no such table"))return Response.json({schemaReady:false,campusId,partners:[],entries:[],canInitializeSchema:Boolean(auth.organizationWide&&auth.permissions.has("settings.edit")),ledgerNote:"The partnership tables need a one-time school-wide setup before this campus can use the ledger."},{headers:{"cache-control":"private, no-store"}});
+    if(String(error).toLowerCase().includes("no such table"))return Response.json({schemaReady:false,campusId,partners:[],entries:[],canInitializeSchema:Boolean(campusId&&auth.organizationWide&&auth.permissions.has("settings.edit")),ledgerNote:"The partnership tables need a one-time school-wide setup before this campus can use the ledger."},{headers:{"cache-control":"private, no-store"}});
     throw error;
   }
 }
@@ -43,6 +43,7 @@ export async function POST(request:Request){
   if(!auth.permissions.has("finance.accounts"))return Response.json({error:"Finance account management permission is required."},{status:403});
   if(!(await enforceRateLimit(auth,"finance.partnerships",40,300)))return Response.json({error:"Too many partnership changes. Try again later."},{status:429});
   const body=await request.json().catch(()=>null) as Record<string,unknown>|null,action=clean(body?.action,40),campusId=clean(body?.campusId,100);
+  if(auth.activeCampusId && auth.activeCampusId!==campusId)return Response.json({error:"Choose the selected campus."},{status:403});
   if(!campusId)return Response.json({error:"Select a campus."},{status:400});
   if(action==="initialize_schema"){
     if(!auth.organizationWide||!auth.permissions.has("settings.edit"))return Response.json({error:"One-time partnership setup requires organization-wide settings permission."},{status:403});

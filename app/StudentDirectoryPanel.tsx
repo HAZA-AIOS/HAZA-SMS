@@ -136,6 +136,7 @@ type Profile = {
 export type StudentDirectoryData = {
   students: StudentRow[];
   campuses: { id: string; name: string }[];
+  transferPlacement?: {classes: StudentDirectoryData["classes"]; sections: StudentDirectoryData["sections"]};
   campusSummary?: { campus_id: string; name: string; total: number; active: number; applicants: number; archived: number }[];
   classes: {
     id: string;
@@ -187,6 +188,7 @@ export default function StudentDirectoryPanel({
   data: StudentDirectoryData;
 }) {
   const dialogs=useAppDialogs();
+  const directoryCampuses = data.activeCampusId ? data.campuses.filter(campus => campus.id === data.activeCampusId) : data.campuses;
   const [students, setStudents] = useState<StudentDirectoryData["students"]>([]),
     [total, setTotal] = useState(0),
     [summary, setSummary] = useState(data.summary),
@@ -215,7 +217,7 @@ export default function StudentDirectoryPanel({
       "current",
     ),
     [directoryCampusFilter, setDirectoryCampusFilter] = useState(
-      data.organizationWide ? "" : data.activeCampusId ?? data.campuses[0]?.id ?? "",
+      data.activeCampusId ?? "",
     ),
     [profile, setProfile] = useState<Profile | null>(null),
     [profileMessage, setProfileMessage] = useState<{
@@ -231,7 +233,7 @@ export default function StudentDirectoryPanel({
     ),
     [enrollmentCampus, setEnrollmentCampus] = useState(""),
     [enrollmentClass, setEnrollmentClass] = useState(""),
-    [transferSourceCampus, setTransferSourceCampus] = useState(""),
+    [transferSourceCampus, setTransferSourceCampus] = useState(data.activeCampusId ?? ""),
     [transferDestinationCampus, setTransferDestinationCampus] = useState(""),
     [transferClass, setTransferClass] = useState(""),
     [transferSection, setTransferSection] = useState(""),
@@ -255,7 +257,7 @@ export default function StudentDirectoryPanel({
     data.activeCampusId ??
     (data.campuses.length === 1 ? data.campuses[0].id : "");
   const [browsing,setBrowsing]=useState(false);
-  const appliedCampusId=new URLSearchParams(filterQuery).get("campusId") || (data.organizationWide ? "" : data.activeCampusId);
+  const appliedCampusId=data.activeCampusId || new URLSearchParams(filterQuery).get("campusId");
   const directoryCampusName=data.campuses.find(campus=>campus.id===appliedCampusId)?.name;
   const searchValue=useRef("");
   const searchVersion=useRef(0);
@@ -377,6 +379,7 @@ export default function StudentDirectoryPanel({
     const query = new URLSearchParams(
       new FormData(event.currentTarget) as never,
     );
+    if(data.activeCampusId) query.set("campusId",data.activeCampusId);
     query.delete("page");
     if(directoryView!=="unsectioned"){query.set("browse","1");setBrowsing(true);}
     setFilterQuery(query.toString());
@@ -786,7 +789,7 @@ export default function StudentDirectoryPanel({
         <div>
           <h1>Student Directory & Profiles</h1>
           <p>
-            Directory scope: {directoryCampusName || "All accessible campuses"}.
+            Directory scope: {directoryCampusName || "All campuses"}.
           </p>
           <small className="student-enrollment-help">
             Attendance requires an active class enrollment. Use the 🎓 action
@@ -885,7 +888,7 @@ export default function StudentDirectoryPanel({
                 <a href={`/api/students/import?template=blank&campusId=${encodeURIComponent(importCampus)}`} download>
                   Blank CSV
                 </a>
-                <a href="/api/students/export">Export students</a>
+                <a href={appliedCampusId ? `/api/students/export?campusId=${encodeURIComponent(appliedCampusId)}` : "/api/students/export"}>Export students</a>
               </>
             )}
           </div>
@@ -930,7 +933,7 @@ export default function StudentDirectoryPanel({
                     required
                   >
                     <option value="">Select campus</option>
-                    {data.campuses.map((campus) => (
+                    {directoryCampuses.map((campus) => (
                       <option value={campus.id} key={campus.id}>
                         {campus.name}
                       </option>
@@ -1030,7 +1033,7 @@ export default function StudentDirectoryPanel({
                     required
                   >
                     <option value="">Select source campus</option>
-                    {data.campuses.map((campus) => (
+                    {directoryCampuses.map((campus) => (
                       <option value={campus.id} key={campus.id}>
                         {campus.name}
                       </option>
@@ -1089,7 +1092,7 @@ export default function StudentDirectoryPanel({
                     }}
                   >
                     <option value="">Keep each student&apos;s class</option>
-                    {data.classes
+                    {(data.transferPlacement?.classes ?? data.classes)
                       .filter(
                         (schoolClass) =>
                           !schoolClass.campus_id ||
@@ -1111,7 +1114,7 @@ export default function StudentDirectoryPanel({
                     disabled={!transferClass}
                   >
                     <option value="">No section</option>
-                    {data.sections
+                    {(data.transferPlacement?.sections ?? data.sections)
                       .filter(
                         (section) =>
                           section.campus_id === transferDestinationCampus &&
@@ -1285,7 +1288,7 @@ export default function StudentDirectoryPanel({
           )}
         </section>
       )}
-      {addOpen && <StudentAdmissionForm data={data} onCancel={()=>setAddOpen(false)} onSaved={async(admissionNumber,stay)=>{
+      {addOpen && <StudentAdmissionForm data={{...data,campuses:directoryCampuses}} onCancel={()=>setAddOpen(false)} onSaved={async(admissionNumber,stay)=>{
         if(stay){const response=await fetch(`/api/students?search=${encodeURIComponent(admissionNumber)}`,{cache:"no-store"});const result=await response.json();if(response.ok)setSummary(result.summary);return;}
         setAddOpen(false);setDirectoryView("current");setSearchInput(admissionNumber);
         setMessage(`Admission saved: ${admissionNumber}. Fee services and discounts are available in Fees.`);
@@ -1310,6 +1313,7 @@ export default function StudentDirectoryPanel({
           <select
             name="campusId"
             aria-label="Directory campus"
+            disabled={Boolean(data.activeCampusId)}
             value={directoryView === "unsectioned" ? bulkEnrollmentCampus : directoryCampusFilter}
             onChange={(event) => {
               const campusId = event.target.value;
@@ -1324,8 +1328,8 @@ export default function StudentDirectoryPanel({
               }
             }}
           >
-            <option value="">All campuses</option>
-            {data.campuses.map((c) => (
+            {!data.activeCampusId && data.organizationWide && <option value="">All campuses</option>}
+            {directoryCampuses.map((c) => (
               <option value={c.id} key={c.id}>
                 {c.name}
               </option>
@@ -2083,7 +2087,7 @@ export default function StudentDirectoryPanel({
                         required
                       >
                         <option value="">Select class</option>
-                        {data.classes
+                        {(data.transferPlacement?.classes ?? data.classes)
                           .filter(
                             (c) =>
                               !c.campus_id || c.campus_id === enrollmentCampus,
@@ -2105,7 +2109,7 @@ export default function StudentDirectoryPanel({
                         }
                       >
                         <option value="">No section</option>
-                        {data.sections
+                        {(data.transferPlacement?.sections ?? data.sections)
                           .filter(
                             (section) =>
                               section.campus_id === enrollmentCampus &&
