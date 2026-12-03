@@ -52,3 +52,15 @@ test('multi-title invoices preserve one payment and one balance per voucher and 
   assert.equal((await get('fees.receipts',{},'campus2')).length,0);
   assert.equal((await get('fees.receivables',{},'','other')).length,0);
 });
+
+test('confirmed and archive-only withdrawals remain distinguishable, including imported enrollment histories',async t=>{
+  const f=setup();t.after(()=>f.sql.close());
+  f.sql.exec(`UPDATE students SET enrollment_status='archived' WHERE organization_id='org';
+    INSERT INTO person_historical_records(id,organization_id,campus_id,student_id,record_type,record_key,data_json,migration_batch_id,posted_by)
+    VALUES('withdrawn','org','campus','student','enrollments','hist','{"status":"withdrawn","ended_on":"2026-05-01"}','batch','teacher');`);
+  const run=async historyScope=>{const source=criteriaReportSource('academics.withdrawn',new URLSearchParams({historyScope}));return(await f.env.DB.prepare(source.sql).bind('org','campus').all()).results;};
+  const confirmed=await run('confirmed');assert.deepEqual(confirmed.map(r=>r.admission),['S1']);assert.equal(confirmed[0].withdrawn,'2026-05-01');
+  assert.equal(confirmed[0].record_basis,'Imported enrollment');assert.equal(confirmed[0].student_status,'archived');
+  const archive=await run('review');assert.deepEqual(archive.map(r=>r.admission),['S2']);assert.equal(archive[0].record_basis,'Archive only');assert.equal(archive[0].withdrawn,null);
+  assert.equal((await run('both')).length,2);
+});

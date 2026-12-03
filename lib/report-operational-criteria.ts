@@ -22,7 +22,7 @@ const guardians=`SELECT g.id FROM student_guardians sg JOIN guardians g ON g.id=
       WHERE sg.student_id=s.id ORDER BY sg.is_primary DESC,g.id LIMIT 1`;
 
 function admissions(params:URLSearchParams):Source {
-  const mode=params.get("mode")||"submitted";
+  const mode=params.get("mode")||"admission";
   if(mode==="admission"){
     return {columns:[number,name,col("guardian","Guardian"),col("phone","Phone"),campus,year,course,batch,studentStatus,col("admitted","Admission date","date")],
       extraFilters:[stage,grade,studentCategory,person],
@@ -63,22 +63,40 @@ function enrollments(params:URLSearchParams):Source{
 }
 
 function withdrawals(params:URLSearchParams):Source{
-  const withdrawn="coalesce(ex.effective_on,CASE WHEN e.status='withdrawn' THEN e.ended_on END)";
-  return {columns:[number,name,campus,year,grade,course,batch,col("withdrawn","Withdrawal date","date"),col("reason","Withdrawal reason")],
+  const archiveScope=params.get("historyScope")||"confirmed";
+  const dated=params.get("mode")==="withdrawn";
+  const eligible=archiveScope==="review"?"withdrawal_record IS NULL":archiveScope==="both"?"1=1":"withdrawal_record IS NOT NULL";
+  return {columns:[number,name,campus,year,grade,course,batch,studentStatus,col("record_basis","Withdrawal evidence"),col("withdrawn","Withdrawal date","date"),col("reason","Withdrawal reason")],
     extraFilters:[stage,studentCategory,person],
-    sql:`WITH exits AS (
-        SELECT ev.*,row_number() OVER (PARTITION BY ev.student_id,ev.from_campus_id ORDER BY ev.effective_on DESC,ev.created_at DESC,ev.id) rn
-        FROM enrollment_events ev WHERE ev.organization_id=?1 AND ev.event_type='withdraw' AND (?2='' OR ev.from_campus_id=?2)
-      ) SELECT ${studentFields},c.name campus,${common},${withdrawn} withdrawn,ex.reason
-      FROM students s JOIN campuses c ON c.organization_id=?1 AND c.id=s.home_campus_id
-      LEFT JOIN exits ex ON ex.student_id=s.id AND ex.from_campus_id=c.id AND ex.rn=1
-      LEFT JOIN enrollments e ON e.organization_id=?1 AND e.campus_id=c.id AND e.student_id=s.id AND e.id=coalesce(ex.enrollment_id,(
-        SELECT ep.id FROM enrollments ep WHERE ep.organization_id=?1 AND ep.student_id=s.id AND ep.campus_id=c.id
-        ORDER BY coalesce(ep.ended_on,ep.enrolled_on,'') DESC,ep.updated_at DESC,ep.id LIMIT 1))
-      LEFT JOIN academic_years y ON y.organization_id=?1 AND y.id=e.academic_year_id
-      ${courseJoins("coalesce(ex.from_class_id,e.class_id)","e.section_id")}
-      WHERE s.organization_id=?1 AND s.enrollment_status='withdrawn' AND (?2='' OR c.id=?2)
-      ${dateWhere(params.get("mode")!=="withdrawn",withdrawn)} ORDER BY campus,withdrawn DESC,student,s.admission_number`};
+    sql:`WITH local_events AS (
+        SELECT ev.*,row_number() OVER (PARTITION BY ev.student_id,coalesce(ev.from_campus_id,ev.to_campus_id)
+          ORDER BY ev.effective_on DESC,ev.created_at DESC,ev.id) rn FROM enrollment_events ev
+        WHERE ev.organization_id=?1 AND (?2='' OR ev.from_campus_id=?2 OR ev.to_campus_id=?2)
+      ), imported AS (
+        SELECT h.student_id,h.campus_id,h.data_json,row_number() OVER (PARTITION BY h.student_id,h.campus_id
+          ORDER BY coalesce(nullif(json_extract(h.data_json,'$.ended_on'),''),json_extract(h.data_json,'$.enrolled_on')) DESC,h.posted_at DESC,h.id) rn
+        FROM person_historical_records h WHERE h.organization_id=?1 AND h.record_type='enrollments'
+          AND (?2='' OR h.campus_id=?2) AND json_valid(h.data_json)
+      ), people AS (
+        SELECT ${studentFields},c.name campus,${common},
+          CASE WHEN e.status='withdrawn' THEN 'Enrollment'
+               WHEN ex.event_type='withdraw' THEN 'Withdrawal event'
+               WHEN lower(trim(json_extract(h.data_json,'$.status'))) IN ('withdraw','withdrawn') THEN 'Imported enrollment'
+               WHEN s.enrollment_status='withdrawn' THEN 'Student profile' END withdrawal_record,
+          coalesce(CASE WHEN ex.event_type='withdraw' THEN ex.effective_on END,CASE WHEN e.status='withdrawn' THEN e.ended_on END,
+            CASE WHEN lower(trim(json_extract(h.data_json,'$.status'))) IN ('withdraw','withdrawn') THEN nullif(json_extract(h.data_json,'$.ended_on'),'') END) withdrawn,
+          CASE WHEN ex.event_type='withdraw' THEN ex.reason END reason
+        FROM students s JOIN campuses c ON c.organization_id=?1 AND c.id=s.home_campus_id
+        LEFT JOIN local_events ex ON ex.student_id=s.id AND coalesce(ex.from_campus_id,ex.to_campus_id)=c.id AND ex.rn=1
+        LEFT JOIN imported h ON h.student_id=s.id AND h.campus_id=c.id AND h.rn=1
+        LEFT JOIN enrollments e ON e.organization_id=?1 AND e.campus_id=c.id AND e.student_id=s.id AND e.id=(
+          SELECT ep.id FROM enrollments ep WHERE ep.organization_id=?1 AND ep.student_id=s.id AND ep.campus_id=c.id
+          ORDER BY coalesce(nullif(ep.ended_on,''),ep.enrolled_on,'') DESC,ep.updated_at DESC,ep.id LIMIT 1)
+        LEFT JOIN academic_years y ON y.organization_id=?1 AND y.id=e.academic_year_id
+        ${courseJoins("coalesce(CASE WHEN ex.event_type='withdraw' THEN ex.from_class_id END,e.class_id)","e.section_id")}
+        WHERE s.organization_id=?1 AND s.enrollment_status IN ('archived','withdrawn') AND (?2='' OR c.id=?2)
+      ) SELECT people.*,coalesce(withdrawal_record,'Archive only') record_basis FROM people WHERE ${eligible}
+      ${dateWhere(!dated,"withdrawn")} ORDER BY campus,withdrawn DESC,student,admission`};
 }
 
 // One row per invoice or receipt. Payments are applied to the whole voucher.

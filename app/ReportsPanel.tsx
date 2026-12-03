@@ -125,7 +125,7 @@ export default function ReportsPanel() {
   function changeSelection(key:string,value:string){
     clearPreview();
     const next={...selections,[key]:value};
-    if(key==="mode"||key==="detail"||key==="basis"){
+    if(key==="mode"||key==="detail"||key==="basis"||key==="historyScope"){
       for(const field of Object.keys(next))if(field.startsWith("f.")||["sort","group","amountKey","min","max"].includes(field))delete next[field];
     }
     const levels=["f.academic_year","f.stage","f.grade","f.class","f.section"];
