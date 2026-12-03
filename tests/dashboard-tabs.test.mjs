@@ -24,3 +24,17 @@ test("dashboard tab keys wrap among visible members of the current tablist and p
     key(tabs[3],"Home"); assert.equal(selected,"first");
   } finally { if (style) globalThis.getComputedStyle=style; else delete globalThis.getComputedStyle; }
 });
+
+test("each family and staff profile section exposes its selected state", () => {
+  for (const [file, group, keys] of [
+    ["app/ParentWorkspace.tsx","Family portal sections",["summary","work","exams","leave","fees","contact"]],
+    ["app/StaffDirectoryPanel.tsx","Staff profile sections",["profile","career","documents","transfers","financial","imported"]],
+  ]) {
+    const nav = read(file).split('aria-label="' + group + '"')[1].split('</nav>')[0];
+    for (const key of keys) {
+      const button = nav.match(new RegExp('<button[^<]*?setTab\\(["\']' + key + '["\']\\)[^<]*?>'));
+      assert.ok(button, key);
+      assert.match(button[0], new RegExp('aria-pressed=\\{tab===["\']' + key + '["\']\\}'));
+    }
+  }
+});
