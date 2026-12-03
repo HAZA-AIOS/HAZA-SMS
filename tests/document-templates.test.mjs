@@ -420,7 +420,7 @@ test("default school leaving artwork and editable wording remain reusable after 
   const response = await f.post('generate',params);
   assert.equal(response.status,200,await response.clone().text());
   const html=await response.text();
-  assert.ok(html.includes('/template-artwork/school-leaving-green-gold-v1.png'));
+  assert.ok(html.includes('https://school.test/template-artwork/school-leaving-green-gold-v1.png'));
   assert.ok(html.includes('Certificate-only name'));
   assert.ok(html.includes('Good'));
   assert.ok(html.includes('Nil'));

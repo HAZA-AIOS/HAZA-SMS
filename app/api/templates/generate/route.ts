@@ -234,6 +234,8 @@ export async function POST(request: Request) {
               "/api/templates/files?issueId=" + id + "&slot=" + slot;
           }
         }
+        if (sheet.config.bundledBackground)
+          images.background = new URL(sheet.config.bundledBackground, request.url).href;
         if (sheet.config.background)
           images.background = new URL(
             "/api/templates/files?templateId=" +
