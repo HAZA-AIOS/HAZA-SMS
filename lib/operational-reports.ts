@@ -33,7 +33,7 @@ export const operationalReports: Definition[] = [
     LEFT JOIN grade_levels g ON g.id=cl.grade_level_id AND g.organization_id=?1 LEFT JOIN sections sec ON sec.id=m.section_id AND sec.organization_id=?1
     ORDER BY campus,family,family_id,m.student,m.id`},
   {key:"academics.withdrawn",category:"Academics",title:"Withdrawn Student Register",icon:"📋",permission:"students.view",snapshot:true,
-   description:"Currently withdrawn students, with the recorded withdrawal date, former class and reason where available.",
+   description:"Recorded withdrawals by date, class and reason. Archived profiles can also be reviewed with their recorded status and withdrawal evidence.",
    columns:[col("campus","Campus"),col("admission","Admission no."),col("student","Student"),col("placement","Last class"),col("withdrawn","Withdrawal date","date"),col("reason","Recorded reason")],
    sql:`WITH exits AS (
      SELECT ev.*,row_number() OVER (PARTITION BY ev.student_id,ev.from_campus_id ORDER BY ev.effective_on DESC,ev.created_at DESC,ev.id) rn

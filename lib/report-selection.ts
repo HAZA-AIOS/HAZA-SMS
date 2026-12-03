@@ -4,7 +4,7 @@ type Choice = {value:string;label:string};
 type Field = {key:string;label:string;choices:Choice[]};
 const choices = (pairs:string[][]):Choice[]=>pairs.map(([value,label])=>({value,label}));
 const modes:Record<string,string[][]>={
-  "admissions.list":[["submitted","By application date"],["admission","By admission date"],["all","All applications"]],
+  "admissions.list":[["admission","By admission date"],["submitted","By application date"],["all","All applications"]],
   "academics.enrollments":[["all","All enrollments"],["enrolled","By enrollment date"]],
   "academics.withdrawn":[["all","All withdrawn students"],["withdrawn","By withdrawal date"]],
   "fees.receipts":[["payment","By payment date"],["all","All posted receipts"]],
@@ -13,6 +13,9 @@ const modes:Record<string,string[][]>={
 export function reportControls(key:string):Field[]{
   const controls:Field[]=[];
   if(modes[key])controls.push({key:"mode",label:"Report type",choices:choices(modes[key])});
+  if(key==="academics.withdrawn")controls.push({key:"historyScope",label:"Record selection",choices:choices([
+    ["confirmed","Recorded withdrawals"],["review","Archived records without a recorded withdrawal"],["both","Withdrawn and archived records"]
+  ])});
   if(key==="fees.receipts")controls.push({key:"detail",label:"Service detail",choices:choices([["summary","Receipt summary"],["services","Include voucher services"]])});
   if(key==="fees.receivables"){
     controls.push({key:"payment",label:"Payment status",choices:choices([["dues","Outstanding dues"],["paid","Paid vouchers"],["all","All vouchers"]])});

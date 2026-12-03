@@ -35,7 +35,7 @@ const reports: ReportMeta[] = [
     category: "Admissions",
     title: "Admission List",
     description:
-      "Applications, guardians, requested classes and current decisions.",
+      "Admitted students by admission date, or applications by submission date and decision.",
     icon: "🤝",
     permission: "admissions.report",
   },
