@@ -1844,7 +1844,7 @@ export default function StudentDirectoryPanel({
                 ×
               </button>
             </header>
-            <nav className="profile-tabs">
+            <nav className="profile-tabs" aria-label="Student profile sections">
               {[
                 ["overview", "Overview"],
                 ["guardians", "Guardians & family"],
@@ -1857,6 +1857,7 @@ export default function StudentDirectoryPanel({
                   type="button"
                   key={key}
                   className={tab === key ? "active" : ""}
+                  aria-pressed={tab === key}
                   onClick={() => {
                     setTab(key);
                     setProfileMessage(null);
@@ -1866,7 +1867,6 @@ export default function StudentDirectoryPanel({
                 </button>
               ))}
             </nav>
-            {tab === "imported" && <HistoricalRecordsPanel kind="student" personId={profile.student.id}/>}
             {profileMessage && (
               <p
                 className={`profile-feedback ${profileMessage.type}`}
@@ -1876,7 +1876,8 @@ export default function StudentDirectoryPanel({
                 {profileMessage.text}
               </p>
             )}
-            <div className="profile-scroll-area">
+            <div className="profile-scroll-area" key={tab}>
+              {tab === "imported" && <HistoricalRecordsPanel kind="student" personId={profile.student.id}/>}
               {tab === "overview" && profile.familyContact && <details className="student-admission-details"><summary>Parent-provided contact details</summary><p>These details were supplied by a linked guardian and are separate from the official school record.</p><dl><div><dt>Mobile number</dt><dd>{profile.familyContact.phone || "Not provided"}</dd></div><div><dt>Email</dt><dd>{profile.familyContact.email || "Not provided"}</dd></div><div><dt>Home address</dt><dd style={{whiteSpace:"pre-wrap"}}>{profile.familyContact.home_address || "Not provided"}</dd></div></dl></details>}
               {tab === "overview" && s?.admission_details_json && <details className="student-admission-details"><summary>Admission registration details</summary><dl>{Object.entries(JSON.parse(s.admission_details_json || "{}")).filter(([,value])=>value).map(([key,value])=><div key={key}><dt>{key.replace(/([A-Z])/g," $1")}</dt><dd>{String(value)}</dd></div>)}</dl></details>}
               {tab === "overview" && (
@@ -2194,12 +2195,19 @@ export default function StudentDirectoryPanel({
                                 Unlink
                               </button>
                             </header>
-                            <p>
-                              📱 {g.primary_phone}
-                              {g.national_id&&<small>CNIC: {g.national_id}</small>}
-                              {g.details_json&&<details><summary>Additional guardian details</summary>{Object.entries(JSON.parse(g.details_json)).filter(([,v])=>v).map(([key,value])=><p key={key}>{key.replace(/([A-Z])/g," $1")}: {String(value)}</p>)}</details>}
-                              {g.email ? ` · ✉️ ${g.email}` : ""}
-                            </p>
+                            <div className="guardian-contact">
+                              {g.primary_phone && <span>📱 {g.primary_phone}</span>}
+                              {g.national_id && <span>CNIC: {g.national_id}</span>}
+                              {g.email && <span>✉️ {g.email}</span>}
+                            </div>
+                            {g.details_json && (
+                              <details>
+                                <summary>Additional guardian details</summary>
+                                {Object.entries(JSON.parse(g.details_json)).filter(([, value]) => value).map(([key, value]) => (
+                                  <p key={key}>{key.replace(/([A-Z])/g, " $1")}: {String(value)}</p>
+                                ))}
+                              </details>
+                            )}
                             <p>
                               👨‍👩‍👧‍👦 {g.family_name ?? "Family account pending"}
                               {g.family_code ? ` · ${g.family_code}` : ""}
