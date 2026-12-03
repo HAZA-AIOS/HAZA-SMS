@@ -154,6 +154,7 @@ export async function POST(request: Request) {
     const statements = [],
       created: string[] = [],
       files: string[] = [];
+    let committed = false;
     try {
       for (const person of people) {
         const id = crypto.randomUUID(),
@@ -249,7 +250,7 @@ export async function POST(request: Request) {
           });
         statements.push(
           env.DB.prepare(
-            "INSERT OR IGNORE INTO issued_documents(id,organization_id,campus_id,serial,template_id,template_revision,title,category,recipient_type,recipient_id,recipient_name,issue_date,request_key,request_hash,recipient_key,html,snapshot_json,issued_by) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
+            "INSERT OR IGNORE INTO issued_documents(id,organization_id,campus_id,serial,template_id,template_revision,title,category,recipient_type,recipient_id,recipient_name,issue_date,request_key,request_hash,recipient_key,html,snapshot_json,issued_by) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18 WHERE NOT EXISTS(SELECT 1 FROM issued_documents WHERE organization_id=?2 AND request_key=?13 AND request_hash<>?14)",
           ).bind(
             id,
             auth.organizationId,
@@ -287,6 +288,7 @@ export async function POST(request: Request) {
         created.push(id);
       }
       await env.DB.batch(statements);
+      committed = true;
       const records = await env.DB.prepare(
         "SELECT id,request_hash FROM issued_documents WHERE organization_id=?1 AND request_key=?2",
       )
@@ -301,7 +303,7 @@ export async function POST(request: Request) {
         );
       return templateJson({ ids });
     } catch (e) {
-      if (files.length) await env.BUCKET.delete(files);
+      if (!committed && files.length) await env.BUCKET.delete(files);
       throw e;
     }
   } catch (e) {

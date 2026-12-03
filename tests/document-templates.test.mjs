@@ -386,3 +386,26 @@ test("result templates use only published marks in the selected examination coho
   });
   assert.equal((await f.post("generate", body)).status, 403);
 });
+
+test("concurrent conflicting issuance requests cannot append partial or extra documents", async (t) => {
+  const f = fixture();
+  t.after(() => f.sql.close());
+  const saved = await data(await f.save(design()));
+  const body = {
+    templateId: saved.id,
+    revision: 1,
+    campusId: "campus",
+    issueDate: "2026-12-03",
+    custom: {},
+    requestKey: crypto.randomUUID(),
+  };
+  const results = await Promise.all([
+    f.post("generate", { ...body, recipientIds: ["student"] }),
+    f.post("generate", { ...body, recipientIds: ["peer"] }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(
+    f.sql.prepare("SELECT count(*) n FROM issued_documents").get().n,
+    1,
+  );
+});
