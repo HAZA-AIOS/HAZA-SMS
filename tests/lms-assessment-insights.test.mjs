@@ -1,3 +1,4 @@
+import {register,sampleIdentity,request,reportDeps} from './support/report-print-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setup,read,load} from './support/assessment-fixture.mjs';
@@ -70,11 +71,10 @@ test('AI handoff is aggregate-only; CSV and print escape content',()=>{
  const seed=insights.insightTeachingSeed('support',{report_rows:2,student:'SECRET NAME',reference:'SECRET REF',topic:'SECRET TOPIC',released_attempts:3});
  assert.ok(!JSON.stringify(seed).includes('SECRET'));assert.ok(seed.context.includes('released attempts: 3'));
  const csv=insights.insightCsv('support',[{student:'  =HYPERLINK("bad")'}]);assert.ok(csv.includes("'  =HYPERLINK"));
- const html=insights.insightHtml('support',[{student:'<script>bad</script>'}],'The Mentor School','<img onerror=bad>');
- assert.ok(!html.includes('<script>'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(html.includes('دی منٹور سکول'));assert.ok(html.includes('tms-original-logo-transparent.png'));
+ const definition=insights.insightDefinitions['support'];const html=register.registerReport(request,sampleIdentity,definition.title,Object.entries(definition.columns),[{student:'<script>bad</script>'}],[],true);assert.ok(!html.includes('<script>bad'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(html.includes('fileId=test-logo'));
 });
 function route(t,limit=true){return load(read('app/api/learning/evidence-reports/route.ts'),{
- 'cloudflare:workers':{env:t.env},'../../../../lib/authorization':{authorize:async p=>t.getAuth().permissions.has(p)?t.getAuth():null,canAccessCampus:(a,c)=>a.organizationWide||a.allowedCampusIds.has(c)},
+ ...reportDeps('../../../../lib/'),'../../../../lib/lms-reports':reports,'cloudflare:workers':{env:t.env},'../../../../lib/authorization':{authorize:async p=>t.getAuth().permissions.has(p)?t.getAuth():null,canAccessCampus:(a,c)=>a.organizationWide||a.allowedCampusIds.has(c)},
  '../../../../lib/security':{enforceRateLimit:async()=>limit,safeMetadata:JSON.stringify},'../../../../lib/lms-report-definitions':definitions,'../../../../lib/assessment-insights':insights
 });}
 test('report API protects identities, permissions, threshold, term and exports; audits omit data',async()=>{

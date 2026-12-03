@@ -108,9 +108,3 @@ export function reportCsv(kind: ReportKind, rows: ReportRow[]) {
   const cols = Object.entries(reportDefinitions[kind].columns);
   return "\uFEFF" + [cols.map(([, label]) => cells(label)).join(","), ...rows.map(row => cols.map(([key]) => cells(row[key])).join(","))].join("\r\n");
 }
-export function reportHtml(kind: ReportKind, rows: ReportRow[], school: string, filters: string) {
-  const esc = (v: unknown) => String(v ?? "—").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-  const d = reportDefinitions[kind], cols = Object.entries(d.columns);
-  const mentor = /mentor|دی منٹور/i.test(school);
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>${esc(d.title)}</title><style>body{font:12px Arial,sans-serif;color:#172033;padding:24px}header{display:flex;gap:16px;align-items:center}img{width:65px}h1{font-size:20px}p{line-height:1.5}table{border-collapse:collapse;width:100%;font-size:10px}th,td{border:1px solid #bbb;padding:6px;text-align:left;overflow-wrap:anywhere}th{background:#eee}thead{display:table-header-group}tr{break-inside:avoid}@page{size:A4 landscape;margin:12mm}@media print{button{display:none}body{padding:0}}</style><header>${mentor ? '<img src="/tms-original-logo-transparent.png" alt="School logo">' : ""}<div><h2>${esc(mentor ? "دی منٹور سکول" : school)}</h2><h1>${esc(d.title)}</h1></div></header><p>${esc(filters)}<br>Generated ${esc(new Date().toISOString())} · ${rows.length} rows</p><p>${esc(d.note)}</p><button onclick="window.print()">Print / Save as PDF</button><table><thead><tr>${cols.map(([, label]) => `<th>${esc(label)}</th>`).join("")}</tr></thead><tbody>${rows.map(row => `<tr>${cols.map(([key]) => `<td>${esc(row[key])}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${cols.length}">No records match these filters.</td></tr>`}</tbody></table></html>`;
-}
