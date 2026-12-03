@@ -31,6 +31,7 @@ test('bulk account provisioning counts verified new accounts and excludes existi
   const passwords=[];
   const route=load(read('app/api/access/bulk-managed/route.ts'),{
    'cloudflare:workers':{env:f.env},'../../../../lib/authorization':{authorize:async()=>auth},'../../../../lib/security':{enforceRateLimit:async()=>true,requireSameOrigin:()=>null},
+   '../../../../lib/family-username':load(read('lib/family-username.ts')),
    '../../../../lib/managed-auth':{
     derivePassword:async p=>{passwords.push(p);return {hash:'hashed-only',salt:'salt',iterations:100000};},
     normalizeUsername:s=>s.toLowerCase(),randomTemporaryPassword:()=>crypto.randomUUID(),sha256:async value=>value
@@ -56,4 +57,31 @@ test('verified salary roster wins over an active duplicate; accounts already lin
  const rows=isolateDuplicateStaff([{id:'verified',identity:'match',preferred:true},{id:'duplicate',identity:'match'},{id:'old',identity:'match-2',existing:true},{id:'new',identity:'match-2',preferred:true}]);
  assert.equal(rows[0].held,undefined);assert.ok(rows[1].held);
  assert.equal(rows[2].held,undefined);assert.ok(rows[3].held);
+});
+
+test('numbering existing family logins is school scoped and preserves credentials on repeat runs', async () => {
+  const f = setup();
+  try {
+    f.sql.exec(`
+      UPDATE campuses SET code='TMS-MAIN' WHERE id='campus';
+      INSERT INTO guardians(id,organization_id,first_name,primary_phone) VALUES('g','org','Fictional','');
+      INSERT INTO student_guardians(student_id,guardian_id,relationship) VALUES('student','g','Parent');
+      INSERT INTO managed_accounts(id,organization_id,user_id,username,account_type,guardian_id,password_hash,password_salt,created_by)
+        VALUES('parent1','org','teacher','parent-fam-old','parent','g','original','salt','teacher');
+    `);
+    const auth={organizationId:'org',userId:'teacher',organizationWide:false};
+    const api=load(read('app/api/access/family-usernames/route.ts'),{
+      '../../../../lib/family-username':load(read('lib/family-username.ts')),
+      'cloudflare:workers':{env:f.env},'../../../../lib/authorization':{authorize:async()=>auth},
+      '../../../../lib/security':{requireSameOrigin:()=>null}
+    });
+    const request=()=>new Request('https://school.test/api/access/family-usernames',{method:'POST'});
+    assert.equal((await api.POST(request())).status,403);
+    auth.organizationWide=true;
+    for(let i=0;i<2;i++) assert.equal((await api.POST(request())).status,200);
+    const account=f.sql.prepare("SELECT username,password_hash FROM managed_accounts WHERE id='parent1'").get();
+    assert.equal(account.username,'tms-main-family-0000001');
+    assert.equal(account.password_hash,'original');
+    assert.equal(f.sql.prepare("SELECT count(*) n FROM audit_logs WHERE action='account.family_rename'").get().n,1);
+  } finally { f.sql.close(); }
 });
