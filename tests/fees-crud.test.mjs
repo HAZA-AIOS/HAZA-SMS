@@ -118,7 +118,9 @@ test("fee enhancement sprint one provides a tenant-scoped balance register and s
   assert.match(route, /section_name/);
   assert.match(panel, /Student Balance Register/);
   assert.match(panel, /Student statements/);
-  assert.match(panel, /View full statement/);
+  assert.match(panel, /title="View statement"[\s\S]*?aria-hidden="true">👁️<\/span>/);
+  assert.doesNotMatch(panel, /📄 View full statement|filteredBalances\.slice\(0,\s*120\)/);
+  assert.match(panel, /filteredBalances\.slice\(balanceStart, balanceStart \+ BALANCE_PAGE_SIZE\)/);
   assert.match(panel, /Admission no\., student, guardian, CNIC, phone, family/);
   assert.match(panel, /Grade · class · section/);
   assert.match(panel, /collectForStudent/);

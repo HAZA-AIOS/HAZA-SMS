@@ -11,6 +11,8 @@ import FeeCorrectionsPanel from "./FeeCorrectionsPanel";
 import FeeReconciliationPanel from "./FeeReconciliationPanel";
 import PartnershipAccountsPanel from "./PartnershipAccountsPanel";
 import ImportedLedgerManager from "./ImportedLedgerManager";
+const BALANCE_PAGE_SIZE = 50;
+
 type Row = Record<string, unknown> & { id: string; name?: string };
 type FeeEntity =
   | "category"
@@ -1219,6 +1221,7 @@ export default function FeesPanel({
     [saving, setSaving] = useState(false),
     [balanceSearch, setBalanceSearch] = useState(""),
     [balanceSearchActive, setBalanceSearchActive] = useState(false),
+    [balancePage, setBalancePage] = useState(1),
     [balancePlacement, setBalancePlacement] = useState(""),
     [balanceStatus, setBalanceStatus] = useState("all"),
     [ledger, setLedger] = useState<LedgerData | null>(null),
@@ -1640,6 +1643,9 @@ export default function FeesPanel({
         (balanceStatus === "all" || balanceStatus === status)
       );
     }),
+    balancePageCount = Math.max(1, Math.ceil(filteredBalances.length / BALANCE_PAGE_SIZE)),
+    currentBalancePage = Math.min(balancePage, balancePageCount),
+    balanceStart = (currentBalancePage - 1) * BALANCE_PAGE_SIZE,
     invoiceIssueDate = new Date(),
     invoiceDueDate = new Date(
       invoiceIssueDate.getFullYear(),
@@ -1815,6 +1821,7 @@ export default function FeesPanel({
                       setBalancePlacement("");
                       setBalanceStatus("all");
                       setBalanceSearchActive(false);
+                      setBalancePage(1);
                     }
                     setTab(id);
                   }}
@@ -1874,8 +1881,10 @@ export default function FeesPanel({
                 <input
                   value={balanceSearch}
                   onFocus={() => setBalanceSearchActive(true)}
+                  onClick={() => setBalanceSearchActive(true)}
                   onChange={(event) => {
                     setBalanceSearchActive(true);
+                    setBalancePage(1);
                     setBalanceSearch(event.target.value);
                   }}
                   placeholder="Admission no., student, guardian, CNIC, phone, family…"
@@ -1885,7 +1894,11 @@ export default function FeesPanel({
                 <span>Grade · class · section</span>
                 <select
                   value={balancePlacement}
-                  onChange={(event) => setBalancePlacement(event.target.value)}
+                  onChange={(event) => {
+                    setBalanceSearchActive(true);
+                    setBalancePage(1);
+                    setBalancePlacement(event.target.value);
+                  }}
                 >
                   <option value="">All placements</option>
                   {balancePlacements.map((placement) => (
@@ -1899,7 +1912,11 @@ export default function FeesPanel({
                 <span>Balance status</span>
                 <select
                   value={balanceStatus}
-                  onChange={(event) => setBalanceStatus(event.target.value)}
+                  onChange={(event) => {
+                    setBalanceSearchActive(true);
+                    setBalancePage(1);
+                    setBalanceStatus(event.target.value);
+                  }}
                 >
                   <option value="all">All students</option>
                   <option value="overdue">Overdue</option>
@@ -1916,14 +1933,22 @@ export default function FeesPanel({
                     setBalanceSearch("");
                     setBalancePlacement("");
                     setBalanceStatus("all");
-                    setBalanceSearchActive(false);
+                    setBalanceSearchActive(true);
+                    setBalancePage(1);
                   }}
                 >
                   Clear filters
                 </button>
               )}
             </div>
-            <div className="student-balance-table">
+            {balanceSearchActive && balancePageCount > 1 && (
+              <nav className="balance-register-pages" aria-label="Student register pages">
+                <button type="button" disabled={currentBalancePage === 1} onClick={() => setBalancePage(currentBalancePage - 1)}>Previous</button>
+                <span aria-live="polite">Page {currentBalancePage} of {balancePageCount}</span>
+                <button type="button" disabled={currentBalancePage === balancePageCount} onClick={() => setBalancePage(currentBalancePage + 1)}>Next</button>
+              </nav>
+            )}
+            <div className={tab === "statements" ? "student-balance-table student-statements-table" : "student-balance-table"}>
               <div className="head">
                 <span>Student</span>
                 <span>Guardian / family</span>
@@ -1933,7 +1958,7 @@ export default function FeesPanel({
                 <span>Balance / status</span>
                 <span>Actions</span>
               </div>
-              {balanceSearchActive && filteredBalances.slice(0, 120).map((row) => {
+              {balanceSearchActive && filteredBalances.slice(balanceStart, balanceStart + BALANCE_PAGE_SIZE).map((row) => {
                 const balance = Number(row.balance_due || 0),
                   status =
                     Number(row.overdue_count || 0) > 0
@@ -2007,14 +2032,14 @@ export default function FeesPanel({
                     <span className="student-balance-actions">
                       {tab === "statements" && data.canPrint ? (
                         <a
-                          className="fee-icon-action fee-statement-action"
+                          className="fee-icon-action"
                           href={`/api/fees/students/${row.id}/statement`}
                           target="_blank"
                           rel="noreferrer"
-                          title="Open full student statement"
-                          aria-label={`Open full statement for ${String(row.student_name)}`}
+                          title="View statement"
+                          aria-label={`View statement for ${String(row.student_name)}`}
                         >
-                          📄 View full statement
+                          <span aria-hidden="true">👁️</span>
                         </a>
                       ) : (
                         <button

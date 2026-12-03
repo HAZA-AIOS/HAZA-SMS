@@ -1089,12 +1089,6 @@
   padding: 0;
   font-size: 15px;
 }
-.student-balance-actions .fee-statement-action {
-  width: auto;
-  min-width: 150px;
-  padding: 0 12px;
-  white-space: nowrap;
-}
 @media (max-width: 760px) {
   .fee-optional-charges {
     grid-template-columns: 1fr;
@@ -21399,6 +21393,26 @@ body {
   border-bottom: 1px solid #292442;
   padding: 11px 12px;
 }
+.student-statements-table > div {
+  grid-template-columns: 1.1fr 1.05fr 1.55fr .8fr .85fr .8fr 74px;
+  min-width: 980px;
+}
+.balance-register-pages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: 0 0 10px;
+  color: var(--dash-text);
+}
+.balance-register-pages button {
+  border: 1px solid var(--dash-border-strong);
+  border-radius: 8px;
+  padding: 6px 12px;
+  color: var(--dash-text);
+  background: var(--dash-surface-raised);
+}
+.balance-register-pages button:disabled { opacity: .5; }
 .student-balance-table > div:last-child {
   border-bottom: 0;
 }
