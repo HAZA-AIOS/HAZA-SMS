@@ -133,7 +133,7 @@ export default function ReportsPanel() {
           </label>
           <nav className="space-y-1" aria-label="Report categories">
             {categories.map((item) => (
-              <button key={item} type="button" onClick={() => setCategory(item)} className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-semibold transition ${category === item ? "bg-violet-600 text-white" : "text-slate-300 hover:bg-slate-800 hover:text-white"}`}>
+              <button key={item} type="button" onClick={() => setCategory(item)} aria-pressed={category === item} className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-semibold transition ${category === item ? "bg-violet-600 text-white" : "text-slate-300 hover:bg-slate-800 hover:text-white"}`}>
                 <span>{item}</span><span className="text-xs opacity-70">{item === "All reports" ? catalog?.reports.length ?? 0 : catalog?.reports.filter((report) => report.category === item).length ?? 0}</span>
               </button>
             ))}

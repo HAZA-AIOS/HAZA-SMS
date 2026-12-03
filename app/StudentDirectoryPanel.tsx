@@ -254,6 +254,9 @@ export default function StudentDirectoryPanel({
   const initialCampusId =
     data.activeCampusId ??
     (data.campuses.length === 1 ? data.campuses[0].id : "");
+  const [browsing,setBrowsing]=useState(false);
+  const appliedCampusId=new URLSearchParams(filterQuery).get("campusId") || (data.organizationWide ? "" : data.activeCampusId);
+  const directoryCampusName=data.campuses.find(campus=>campus.id===appliedCampusId)?.name;
   const searchValue=useRef("");
   const searchVersion=useRef(0);
   const [resultsFor,setResultsFor]=useState("");
@@ -342,7 +345,7 @@ export default function StudentDirectoryPanel({
   async function load(query: URLSearchParams) {
     const version=++searchVersion.current;
     const term=query.get("search")?.trim()||"";
-    if(!term && !(directoryView === "unsectioned" && query.get("classId"))){setBusy(false);setStudents([]);setTotal(0);setResultsFor("");setSelectedStudentIds([]);return;}
+    if(!term && !(query.get("directory")==="unsectioned" ? query.get("classId") : query.has("browse"))){setBusy(false);setStudents([]);setTotal(0);setResultsFor("");setSelectedStudentIds([]);return;}
 
     setResultsFor(`__loading__${term}`);
     setStudents([]);
@@ -356,7 +359,6 @@ export default function StudentDirectoryPanel({
         cache: "no-store",
       }),
       result = await response.json().catch(() => ({}));
-    setBusy(false);
     if(term!==searchValue.current || version!==searchVersion.current)return;
     if (!response.ok) {
       setStudents([]);setTotal(0);setResultsFor(term);
@@ -376,6 +378,7 @@ export default function StudentDirectoryPanel({
       new FormData(event.currentTarget) as never,
     );
     query.delete("page");
+    if(directoryView!=="unsectioned"){query.set("browse","1");setBrowsing(true);}
     setFilterQuery(query.toString());
     query.set("page", "1");
     await load(query);
@@ -385,7 +388,7 @@ export default function StudentDirectoryPanel({
     setAddOpen(false);await switchDirectory(view);
   }
   async function switchDirectory(view: "current" | "archived" | "unsectioned") {
-    searchVersion.current++;setResultsFor("");
+    searchVersion.current++;setResultsFor("");setBrowsing(false);
     setDirectoryView(view);
     setSelectedStudentIds([]);
     setPage(1);
@@ -783,8 +786,7 @@ export default function StudentDirectoryPanel({
         <div>
           <h1>Student Directory & Profiles</h1>
           <p>
-            Validated student records with secure bulk import, export and
-            comprehensive profiles.
+            Directory scope: {directoryCampusName || "All accessible campuses"}.
           </p>
           <small className="student-enrollment-help">
             Attendance requires an active class enrollment. Use the 🎓 action
@@ -835,7 +837,7 @@ export default function StudentDirectoryPanel({
             onClick={() => void leaveAdmission("current")}
           >
             <span>🎓</span>
-            Enrolled students
+            Non-archived students
             <b>{summary.total - summary.archived}</b>
           </button>
           <button
@@ -845,7 +847,7 @@ export default function StudentDirectoryPanel({
             onClick={() => void leaveAdmission("archived")}
           >
             <span>📦</span>
-            Left / archived students
+            Archived students
             <b>{summary.archived}</b>
           </button>
           <button
@@ -1299,13 +1301,15 @@ export default function StudentDirectoryPanel({
             <input
               name="search"
               value={searchInput}
-              onChange={(event) => {searchVersion.current++;searchValue.current=event.target.value.trim();setResultsFor("");setSelectedStudentIds([]);setSearchInput(event.target.value);}}
+              onFocus={()=>{if(!browsing&&directoryView!=="unsectioned")filterFormRef.current?.requestSubmit();}}
+              onChange={(event) => {searchVersion.current++;searchValue.current=event.target.value.trim();setResultsFor("__loading__");setSelectedStudentIds([]);setSearchInput(event.target.value);}}
               placeholder="Search name or admission number"
               aria-label="Search students by name or admission number"
             />
           </label>
           <select
             name="campusId"
+            aria-label="Directory campus"
             value={directoryView === "unsectioned" ? bulkEnrollmentCampus : directoryCampusFilter}
             onChange={(event) => {
               const campusId = event.target.value;
@@ -1380,8 +1384,8 @@ export default function StudentDirectoryPanel({
             </select>
           )}
           {directoryView === "current" ? (
-            <select name="status">
-              <option value="">All enrolled statuses</option>
+            <select name="status" aria-label="Student status">
+              <option value="">All record statuses</option>
               <option value="active">Active</option>
               <option value="applicant">Applicant</option>
               <option value="withdrawn">Withdrawn</option>
@@ -1391,7 +1395,7 @@ export default function StudentDirectoryPanel({
           ) : (
             <input type="hidden" name="status" value={directoryView === "archived" ? "archived" : "active"} />
           )}
-          <select name="gender">
+          <select name="gender" aria-label="Student gender">
             <option value="">All genders</option>
             <option value="male">Male</option>
             <option value="female">Female</option>
@@ -1430,8 +1434,8 @@ export default function StudentDirectoryPanel({
         )}
         {directoryView === "unsectioned" && !bulkEnrollmentClass ? (
           <div className="directory-search-empty" role="status"><h3>Choose a class</h3><p>Select a class above to list its currently enrolled students who have no section assigned.</p></div>
-        ) : directoryView !== "unsectioned" && !searchInput.trim() ? (
-          <div className="directory-search-empty" role="status"><h3>Search for a student</h3><p>Enter a name or admission number above. Student records appear only after a search.</p></div>
+        ) : directoryView !== "unsectioned" && !browsing && !searchInput.trim() ? (
+          <div className="directory-search-empty" role="status"><h3>Search for a student</h3><p>Click the search box to browse students, or type a name or admission number.</p></div>
         ) : resultsFor !== searchInput.trim() ? (
           <p className="directory-search-empty" role="status">{busy ? "Loading students…" : "Choose Search to load students."}</p>
         ) : <><div className="student-table">
@@ -1590,7 +1594,7 @@ export default function StudentDirectoryPanel({
                   ? "No archived students"
                   : directoryView === "unsectioned"
                     ? "No students in this class are waiting for a section"
-                  : "No enrolled students found"}
+                  : "No matching non-archived students"}
               </h3>
               <p>
                 {directoryView === "archived"

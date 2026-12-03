@@ -1067,9 +1067,9 @@ export default function DashboardShell({
           ) : activeView === "Learning" && canViewLearning ? (
             personalParent ? <ParentWorkspace mode="learning"/> : personalStudent ? <StudentLearningPanel /> : <LearningPanel />
           ) : activeView === "Homework" && canViewAssignments ? (
-            <HomeworkAssignmentsPanel kind="homework" />
+            <HomeworkAssignmentsPanel key="homework" kind="homework" />
           ) : activeView === "Assignments" && canViewAssignments ? (
-            <HomeworkAssignmentsPanel kind="assignment" />
+            <HomeworkAssignmentsPanel key="assignment" kind="assignment" />
           ) : activeView === "Communication" && canViewCommunications ? (
             <CommunicationsPanel />
           ) : activeView === "My Portal" && canViewPortal ? (
