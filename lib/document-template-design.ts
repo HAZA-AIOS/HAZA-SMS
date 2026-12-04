@@ -24,6 +24,7 @@ export type DesignField = {
   bold: boolean;
   color?: string;
   height?: number;
+  lineHeight?: number;
 };
 export type TemplateDesign = {
   documentKind?: FinancialDocumentKind;
@@ -358,6 +359,7 @@ export function validateDesign(raw: unknown): TemplateDesign {
   for (const f of fields) {
     if (
       !f ||
+      (f.lineHeight !== undefined && (!Number.isFinite(f.lineHeight) || f.lineHeight < 1 || f.lineHeight > 3)) ||
       (f.color !== undefined && !/^#[0-9a-f]{6}$/i.test(f.color)) ||
       (f.height !== undefined && (!Number.isFinite(f.height) || f.height < 1 || f.y + f.height > 100)) ||
       !keys.has(f.key) ||

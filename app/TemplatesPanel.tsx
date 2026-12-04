@@ -1019,6 +1019,7 @@ function TemplateEditor({
                   textAlign: f.align,
                   fontSize: Math.min(f.fontSize, 24),
                   fontWeight: f.bold ? 700 : 400,
+                  lineHeight: f.lineHeight,
                   color: f.color,
                   fontFamily: design.fontFamily,
                 }}
@@ -1081,6 +1082,7 @@ function TemplateEditor({
                   />
                 </label>
               ))}
+              <label>Line spacing<input type="number" min="1" max="3" step=".05" value={field.lineHeight ?? 1.4} onChange={e=>move(field.id,{lineHeight:Number(e.target.value)})}/></label>
               <label>
                 Text color
                 <input type="color" value={field.color || "#17252b"} onChange={e => move(field.id, {color:e.target.value})} />

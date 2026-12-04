@@ -1,3 +1,4 @@
+import {effectiveInstitutionDetails,readInstitutionDetails} from "./institution-profile";
 import {env} from "cloudflare:workers";
 import type {AuthzContext} from "./authorization";
 import {findTemplate,TemplateError} from "./document-template-access";
@@ -44,13 +45,19 @@ export function financialDocumentValues(kind:FinancialDocumentKind,r:Record<stri
   return {...common,voucher_number:String(r.payslip_number||r.id||""),serial:String(r.payslip_number||r.id||""),billing_month:String(r.period_name||""),payment_date:String(r.latest_payment_date||""),pay_method:String(r.payment_method||""),gross_salary:money(number("base_salary")+number("earnings")),total_deductions:money(number("deductions")+number("absence_deduction")),net_payable:money(r.net_salary),amount_words:amountInWords(number("net_salary"),currency),payment_status:String(r.status||""),working_days:snapshot("workingDays","working_days"),present_days:snapshot("presentDays","attendedDays"),absent_days:snapshot("absentDays"),leave_days:snapshot("leaveDays"),overtime_hours:snapshot("overtimeHours"),amount_paid:money(r.amount_paid)};
 }
 const padded=(rows:Line[],count:number)=>[...rows,...Array.from({length:Math.max(0,count-rows.length)},()=>({description:"",amount:NaN}))];
-const table=(head:string,rows:Line[],currency:string)=>'<table class="financial-lines"><thead><tr><th>'+esc(head)+'</th><th>Amount</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r.description)+'</td><td>'+esc(reportMoney(r.amount,currency))+'</td></tr>').join("")+'</tbody></table>';
+const table=(head:string,rows:Line[],currency:string)=>'<table class="financial-lines"><thead><tr><th>'+esc(head)+'</th><th>Amount</th></tr></thead><tbody>'+rows.map(r=>'<tr style="height:'+100/(rows.length+1)+'%"><td>'+esc(r.description)+'</td><td>'+esc(reportMoney(r.amount,currency))+'</td></tr>').join("")+'</tbody></table>';
 export async function renderFinancialDocument(auth:AuthzContext,kind:FinancialDocumentKind,r:Record<string,unknown>,items:Line[],templateId=""){
   const campus=String(r.campus_id),t=await financialPrintTemplate(auth,campus,kind,templateId),identity=await loadReportIdentity(env.DB,auth.organizationId,campus);
   // Preserve the voucher's configured contact and bank inheritance.
   if(kind==="fee_voucher"){identity.address=String(r.campus_address||r.school_address||identity.address);identity.phone=String(r.school_phone??identity.phone);}
-  const settings=await env.DB.prepare("SELECT tagline FROM organization_settings WHERE organization_id=?1").bind(auth.organizationId).first<{tagline:string}>();
-  const values={...identity,tagline:settings?.tagline||"",...financialDocumentValues(kind,r,items,identity.currency)};
+  const settings=await env.DB.prepare(`SELECT os.tagline,os.address school_address,os.phone,os.email,os.website,cs.address campus_address,cs.use_school_address,cs.institution_details_json campus_details
+    FROM organization_settings os LEFT JOIN campus_settings cs ON cs.campus_id=?2 WHERE os.organization_id=?1`).bind(auth.organizationId,campus).first<Record<string,unknown>>();
+  if(settings){
+    const contact=effectiveInstitutionDetails({phone:String(settings.phone||""),email:String(settings.email||""),website:String(settings.website||"")},readInstitutionDetails(settings.campus_details));
+    identity.address=String((settings.use_school_address===0?settings.campus_address:settings.school_address)||"");
+    identity.phone=contact.phone||"";identity.email=contact.email||"";identity.website=contact.website||"";
+  }
+  const values={...identity,tagline:String(settings?.tagline||""),...financialDocumentValues(kind,r,items,identity.currency)};
   const originals=await officialTemplateImages(auth,campus,t.config,String(r.photo_asset_id||"")),images:Record<string,string>={};
   for(const [slot,asset] of Object.entries(originals)){const obj=await env.BUCKET.get(asset.key);if(!obj)continue;if(obj.size>10*1024*1024)throw new TemplateError("An official image exceeds 10 MB.");let bin="";for(const b of new Uint8Array(await obj.arrayBuffer()))bin+=String.fromCharCode(b);images[slot]="data:"+asset.type+";base64,"+btoa(bin);}
   images.logo ||= identity.logo || "/api/configuration/branding?campusId="+encodeURIComponent(campus);
@@ -66,5 +73,5 @@ export async function renderFinancialDocument(auth:AuthzContext,kind:FinancialDo
     const html=renderTemplate(t.config,pageValues,images,false);pages.push(html.slice(html.indexOf('<main class="page">'),html.indexOf('</main>')+7).replace('</main>',`<div class="financial-page-count">Sheet ${page+1} of ${chunks}</div></main>`));
   }
   const shell=renderTemplate(t.config,values,images,false),start=shell.indexOf('<main class="page">'),end=shell.indexOf('</main>')+7;
-  return shell.slice(0,start)+pages.join("")+shell.slice(end).replace('</body>','<style>.page{height:'+(t.config.orientation==="portrait"?"297mm":"210mm")+';break-after:page}.page:last-of-type{break-after:auto}.financial-page-count{position:absolute;bottom:1%;right:3%;font-size:7pt}.financial-lines{height:100%;background:#fffdf4}.financial-lines td,.financial-lines th{background:#fffdf4;color:#10243b}.financial-lines th{background:#073955!important;color:white!important}.placed:has(.financial-lines){overflow:visible}.placed .financial-lines{font-size:inherit!important}@media print{.financial-lines th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></body>');
+  return shell.slice(0,start)+pages.join("")+shell.slice(end).replace('</body>','<style>.page{height:'+(t.config.orientation==="portrait"?"297mm":"210mm")+';break-after:page}.page:last-of-type{break-after:auto}.financial-page-count{position:absolute;bottom:1%;right:3%;font-size:7pt}.financial-lines{height:100%;background:#fffdf4}.financial-lines td,.financial-lines th{background:#fffdf4;color:#10243b}.financial-lines th:first-child{width:65%}.financial-lines th{background:#073955!important;color:white!important}.placed:has(.financial-lines){overflow:visible}.placed .financial-lines{font-size:inherit!important}@media print{.financial-lines th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></body>');
 }

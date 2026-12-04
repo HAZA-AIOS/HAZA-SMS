@@ -14,7 +14,7 @@ let n=0;
 const field=(key:string,x:number,y:number,width:number,height:number,fontSize=9,text="",color="#10243b",bold=true):DesignField=>({id:"finance-"+(++n),key,label:(text||key).slice(0,100),text,x,y,width,height,fontSize,color,bold,align:"left"});
 const txt=(text:string,x:number,y:number,w:number,h:number,size=9,color="#10243b",bold=true)=>field("text",x,y,w,h,size,text,color,bold);
 const common=()=>[
-  field("logo",5,1,16,11),field("school",25,1.2,71,3.6,23),field("tagline",39,5.4,29,2.2,12,"","#ffffff"),
+  field("logo",5,1,16,11),field("school",25,1.2,71,4.1,30),field("tagline",39,5.4,29,2.2,12,"","#ffffff"),
   txt("{{campus}} · {{address}}",26,8.6,70,1.8,7.5),txt("{{phone}}     {{website}}     {{email}}",26,10.4,70,1.9,7.5),
 ];
 const base=(kind:FinancialDocumentKind,title:string):TemplateDesign=>({documentKind:kind,title,originName:kind==="fee_voucher"?"fee voucher.webp":"Pay Slip.webp",category:"Financial documents",audience:kind==="fee_voucher"?"student":"staff",orientation:"portrait",language:"en",header:"artwork",fontFamily:"Arial",bodyFontSize:10,margin:0,body:"",fields:[],signatures:["accounts_signature","principal_signature","official_stamp"],customFields:[],prefix:kind==="fee_voucher"?"FEE":"PAY",bundledBackground:"/template-artwork/"+(kind==="fee_voucher"?"fee-voucher":"payslip")+"-global-v1.png"});
@@ -23,10 +23,10 @@ voucher.fields=[...common(),
   txt("STUDENT FEE VOUCHER",19,14.8,65,3.8,20,"#ffffff"),
   txt("Voucher: {{voucher_number}}",4,21.3,35,1.9,7.5),txt("Issue date: {{issue_date}}",44,21.3,26,1.9,8),txt("Due: {{due_date}}",73,21.3,23,1.9,8),
   txt("STUDENT INFORMATION",9,25.6,34,2,11,"#ffffff"),
-  txt("Student name: {{name}}\nFather / guardian: {{guardian}}\nAdmission no.: {{number}}\nStudent ID: {{record_id}}",4,29.5,45,10.8,10),
-  txt("Class: {{class}}\nSection: {{section}}\nMonth: {{billing_month}}",53,29.5,25,10.5,10),field("photo",80.3,27.5,16.2,13.1),
+  ...[["Student name","name"],["Father / guardian","guardian"],["Admission no.","number"],["Student ID","record_id"]].flatMap(([label,key],i)=>[txt(label,4,29.5+i*2.62,16,2.2,9.5),field(key,22.5,29.5+i*2.62,26,2.2,9.5)]),
+  ...[["Class","class"],["Section","section"],["Month","billing_month"]].flatMap(([label,key],i)=>[txt(label,53,29.5+i*3.2,8,2.3,9.5),field(key,63,29.5+i*3.2,15,2.3,9.5)]),field("photo",80.3,27.5,16.2,13.1),
   txt("FEE DETAILS",8,44,34,2.3,11,"#ffffff"),txt("SUMMARY / PAYMENT DETAILS",58,44,39,2.3,10,"#ffffff"),field("fee_items",3.3,47.1,45,19.2,8.5),
-  txt("Billed amount\nIncluded arrears\nDiscount",55,48,20,7.4,10),txt("{{total_fee}}\n{{arrears}}\n{{discount}}",77,48,19,7.4,10),
+  ...[["Billed amount","total_fee"],["Included arrears","arrears"],["Discount","discount"]].flatMap(([label,key],i)=>[txt(label,55,47.7+i*2.6,20,2.2,9.5),field(key,77,47.7+i*2.6,19,2.2,9.5)]),
   txt("Net payable",55,55.7,20,2.3,10,"#ffffff"),field("net_payable",77,55.7,19,2.3,10,"","#ffffff"),
   txt("Amount in words:\n{{amount_words}}",55,60.5,40,5.5,10),txt("PAYMENT INSTRUCTIONS / NOTES",7,69.6,35,2.2,10,"#ffffff"),
   txt("Please pay before the due date.\nKeep this voucher for your record.\nThis is a computer-generated voucher.\n{{bank_details}}",6,73,34,7.5,8.5),
@@ -52,5 +52,5 @@ payslip.fields=[...common(),txt("EMPLOYEE PAYSLIP",23,13.7,57,3.4,20,"#ffffff"),
   txt("NOTES",8,78.7,18,2,10,"#ffffff"),txt("This is a computer-generated payslip.\nPlease contact the accounts office for any discrepancy.\nCurrency: {{currency}} · Status: {{payment_status}}",6,81,88,4.4,9),
   txt("Employee signature",5,91.5,22,2.2,9),field("official_stamp",32,87.2,15,7),field("accounts_signature",53,87.6,20,3.1),txt("Accounts Office",53,91.5,20,2.2,9),field("principal_signature",77,87.6,19,3.1),txt("Principal",77,91.5,19,2.2,9),
 ];
-export const financialDocumentStarters=[voucher,payslip].map(config=>({id:"starter:finance-"+config.documentKind,revision:1,campus_id:null,archived_at:null,config}));
+export const financialDocumentStarters=[voucher,payslip].map(config=>({id:"starter:finance-"+config.documentKind,revision:2,campus_id:null,archived_at:null,config}));
 export const financialBackgrounds=new Set(financialDocumentStarters.map(t=>t.config.bundledBackground!));
