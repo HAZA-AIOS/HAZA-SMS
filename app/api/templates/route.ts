@@ -67,7 +67,7 @@ export async function GET(request: Request) {
       ? []
       : starterTemplates
           .filter((t) =>
-            (t.config.title + " " + t.config.category)
+            (t.config.title + " " + t.config.category + " " + (t.config.originName || ""))
               .toLowerCase()
               .includes(q.toLowerCase()),
           )
@@ -75,8 +75,12 @@ export async function GET(request: Request) {
             (t) =>
               p.get("blank") !== "1" || t.config.category === "Blank forms",
           );
+    // Keep the established school leaving default, then show the supplied artwork
+    // before plain starters so the uploaded designs are discoverable immediately.
+    const rank = (t: typeof starterTemplates[number]) => t.id === "starter:student-0" ? 0 : t.id.startsWith("starter:uploaded-") ? 1 : t.config.bundledBackground ? 2 : 3;
+    builtin.sort((a,b) => rank(a)-rank(b));
     const rows = await env.DB.prepare(
-      "SELECT id,campus_id,revision,config_json,archived_at FROM document_templates WHERE organization_id=?1 AND (?2='' OR campus_id IS NULL OR campus_id=?2) AND (archived_at IS NOT NULL)=?3 AND instr(lower(title||' '||category),lower(?4))>0 AND (?6=0 OR category='Blank forms') ORDER BY title,id LIMIT 26 OFFSET ?5",
+      "SELECT id,campus_id,revision,config_json,archived_at FROM document_templates WHERE organization_id=?1 AND (?2='' OR campus_id IS NULL OR campus_id=?2) AND (archived_at IS NOT NULL)=?3 AND instr(lower(title||' '||category||' '||coalesce(json_extract(config_json,'$.originName'),'')),lower(?4))>0 AND (?6=0 OR category='Blank forms') ORDER BY title,id LIMIT 26 OFFSET ?5",
     )
       .bind(
         auth.organizationId,

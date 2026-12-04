@@ -324,11 +324,12 @@ export default function TemplatesPanel() {
               <small>
                 {t.config.category} ·{" "}
                 {t.id.startsWith("starter:")
-                  ? "Starter"
+                  ? (t.config.bundledBackground || t.config.background ? "Artwork template" : "Basic template")
                   : t.campus_id
                     ? "Campus template"
                     : "School template"}
               </small>
+              {(t.config.bundledBackground || t.config.background) && <img className="template-card-artwork" loading="lazy" src={t.config.background ? "/api/templates/files?" + new URLSearchParams({templateId:t.id,revision:String(t.revision),slot:"background"}) : t.config.bundledBackground} alt={t.config.title + " artwork"} />}
               <h2>{t.config.title}</h2>
               <p>
                 {t.config.audience} · A4 {t.config.orientation} ·{" "}

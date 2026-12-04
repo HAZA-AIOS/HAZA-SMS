@@ -225,3 +225,5 @@ button:disabled {
   color: var(--dash-text);
   text-decoration: underline;
 }
+
+.template-card-artwork { display:block; width:100%; height:11rem; object-fit:contain; background:#f5f4ef; border:1px solid var(--dash-border); border-radius:.5rem; margin:.75rem 0; }
