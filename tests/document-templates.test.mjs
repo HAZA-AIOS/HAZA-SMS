@@ -359,7 +359,7 @@ test("result templates use only published marks in the selected examination coho
  VALUES('m','org','published','student',85,'A','teacher','campus','en'),('secret','org','draft','student',99,'Secret','teacher','campus','en');`);
   const body = {
     templateId: "starter:result-0",
-    revision: 1,
+    revision: 2,
     campusId: "campus",
     recipientIds: ["student"],
     issueDate: "2026-12-03",
@@ -456,7 +456,7 @@ test("leaving certificate dues follow statement carry-forward rules and fee perm
 });
 
 test('all twenty uploaded designs are uniquely mapped, editable, available across schools and have bundled artwork', async (t) => {
- const uploaded=starterTemplates.filter(t=>t.config.originName);
+ const uploaded=starterTemplates.filter(t=>t.id.startsWith('starter:uploaded-'));
  assert.equal(uploaded.length,20);
  assert.equal(new Set(uploaded.map(t=>t.config.originName)).size,20);
  assert.equal(uploaded.filter(t=>t.config.audience==='staff').length,10);
@@ -484,7 +484,7 @@ test('staff experience design resolves recorded father name and service dates wi
  const f=fixture();t.after(()=>f.sql.close());
  f.sql.exec(`INSERT INTO staff(id,organization_id,campus_id,employee_number,first_name,phone,father_name,joined_on,left_on,designation,department,created_by) VALUES('employee','org','campus','E-1','Fictional Employee','00000000000','Fictional Father','2020-01-01','2026-12-01','Teacher','Academics','teacher');`);
  const row=starterTemplates.find(t=>t.config.originName==='Experience Letter 1.png');
- const body={templateId:row.id,revision:1,campusId:'campus',recipientIds:['employee'],issueDate:'2026-12-04',custom:{},requestKey:crypto.randomUUID(),preview:true};
+ const body={templateId:row.id,revision:row.revision,campusId:'campus',recipientIds:['employee'],issueDate:'2026-12-04',custom:{},requestKey:crypto.randomUUID(),preview:true};
  const r=await f.post('generate',body);assert.equal(r.status,200,await r.clone().text());const html=await r.text();
  for(const value of ['Fictional Father','2020-01-01','2026-12-01','Teacher']) assert.ok(html.includes(value));
  const edit=await f.post('generate',{...body,custom:{guardian:'Document-only guardian',joined:'2021-01-01'}});
@@ -498,7 +498,24 @@ test('result summary includes all subject maxima and leaves percentage blank whe
  INSERT INTO assessments(id,organization_id,campus_id,academic_year_id,class_id,subject_id,title,assessment_date,maximum_marks,status,created_by,examination_type_id) VALUES('exam-math','org','campus','year','class','math','Term exam','2026-12-01',100,'published','teacher','type'),('exam-english','org','campus','year','class','english','Term exam','2026-12-01',50,'published','teacher','type');
  INSERT INTO assessment_marks(id,organization_id,campus_id,assessment_id,student_id,obtained_marks,entered_by,enrollment_id) VALUES('complete','org','campus','exam-math','student',80,'teacher','en'),('missing','org','campus','exam-english','student',NULL,'teacher','en');`);
  const row=starterTemplates.find(t=>t.config.originName==='result card 1.png');
- const r=await f.post('generate',{templateId:row.id,revision:1,campusId:'campus',recipientIds:['student'],issueDate:'2026-12-04',assessmentId:'exam-math',custom:{},requestKey:crypto.randomUUID(),preview:true});
+ const r=await f.post('generate',{templateId:row.id,revision:row.revision,campusId:'campus',recipientIds:['student'],issueDate:'2026-12-04',assessmentId:'exam-math',custom:{},requestKey:crypto.randomUUID(),preview:true});
  assert.equal(r.status,200,await r.clone().text());const html=await r.text();
  assert.ok(html.includes('150'));assert.ok(html.includes('80'));assert.ok(!html.includes('80%'));assert.ok(html.includes('Term exam'));
+});
+
+
+test('main template entries open supplied artwork and filenames find visible designs on the first page',async(t)=>{
+ const f=fixture();t.after(()=>f.sql.close());
+ const expected={"Character certificate":"Student Character Certificate.png","Teacher appreciation certificate":"APPRICIATION CERTIFICATE 1.png","Student of the year":"STUDENT OF THE YEAR.png","Experience letter":"Experience Letter 1.png","Welcome letter":"New Admission Welcome Letter.png","Term result card":"result card 1.png","Annual result card":"result card 1.png"};
+ for(const [title,file] of Object.entries(expected)){
+  const row=starterTemplates.find(t=>t.config.title===title);
+  assert.ok(row, title);assert.equal(row.config.originName,file);assert.ok(row.config.fields.length>0);assert.ok(row.config.bundledBackground);assert.equal(row.revision,2);
+  const fetched=(await data(await f.get('',{id:row.id}))).template;
+  assert.equal(fetched.config.bundledBackground,row.config.bundledBackground);
+ }
+ const first=await data(await f.get(''));
+ assert.equal(first.templates[0].id,'starter:student-0');
+ assert.equal(first.templates.filter(t=>t.id.startsWith('starter:uploaded-')).length,20);
+ assert.equal((await data(await f.get('',{q:'Experience Letter 4.png'}))).templates[0].config.originName,'Experience Letter 4.png');
+ assert.equal(starterTemplates[0].config.bundledBackground,'/template-artwork/school-leaving-green-gold-v1.png');
 });

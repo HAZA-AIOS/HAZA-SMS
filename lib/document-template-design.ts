@@ -255,11 +255,20 @@ export const schoolLeavingDesign: TemplateDesign = {
     leavingField("principal_label", "text", "Principal", 69, 87, 23, 14),
   ],
 };
+const defaultDesignFiles: Record<string, string> = {
+  "Character certificate": "Student Character Certificate.png",
+  "Teacher appreciation certificate": "APPRICIATION CERTIFICATE 1.png",
+  "Student of the year": "STUDENT OF THE YEAR.png",
+  "Experience letter": "Experience Letter 1.png",
+  "Welcome letter": "New Admission Welcome Letter.png",
+  "Term result card": "result card 1.png",
+  "Annual result card": "result card 1.png",
+};
 export const starterTemplates = catalog.flatMap(
   ([category, kind, audience, titles]) =>
     titles.map((title, i) => ({
       id: "starter:" + kind + "-" + i,
-      revision: kind === "student" && i === 0 ? 2 : 1,
+      revision: (kind === "student" && i === 0) || defaultDesignFiles[title] ? 2 : 1,
       campus_id: null,
       archived_at: null,
       config: kind === "student" && i === 0 ? schoolLeavingDesign : {
@@ -277,7 +286,11 @@ export const starterTemplates = catalog.flatMap(
         prefix: "DOC",
       } as TemplateDesign,
     })),
-).concat(uploadedTemplates);
+).map(t => {
+  const file = defaultDesignFiles[t.config.title];
+  const supplied = file && uploadedTemplates.find(v => v.config.originName === file);
+  return supplied ? {...t, config: {...supplied.config, title: t.config.title}} : t;
+}).concat(uploadedTemplates);
 export function validateDesign(raw: unknown): TemplateDesign {
   if (!raw || typeof raw !== "object") throw Error("Enter template details.");
   const d = raw as TemplateDesign;
