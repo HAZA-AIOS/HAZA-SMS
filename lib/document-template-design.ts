@@ -1,5 +1,7 @@
+import {financialDocumentStarters,financialDocumentFields,financialBackgrounds,type FinancialDocumentKind} from "./financial-document-design";
 import { uploadedTemplates, bundledTemplateAssets } from "./document-template-catalog";
 export const templateCategories = [
+  "Financial documents",
   "Student certificates",
   "Awards and appreciation",
   "Results and progress",
@@ -24,6 +26,7 @@ export type DesignField = {
   height?: number;
 };
 export type TemplateDesign = {
+  documentKind?: FinancialDocumentKind;
   title: string;
   originName?: string;
   resultLayout?: boolean;
@@ -48,6 +51,7 @@ export type TemplateDesign = {
   bodyFontSize?: number;
 };
 export const documentFields = [
+  ...financialDocumentFields,
   ["school", "School name"],
   ["exam", "Examination name"],
   ["wording", "Certificate wording"],
@@ -290,7 +294,7 @@ export const starterTemplates = catalog.flatMap(
   const file = defaultDesignFiles[t.config.title];
   const supplied = file && uploadedTemplates.find(v => v.config.originName === file);
   return supplied ? {...t, config: {...supplied.config, title: t.config.title}} : t;
-}).concat(uploadedTemplates);
+}).concat(uploadedTemplates, financialDocumentStarters);
 export function validateDesign(raw: unknown): TemplateDesign {
   if (!raw || typeof raw !== "object") throw Error("Enter template details.");
   const d = raw as TemplateDesign;
@@ -334,7 +338,9 @@ export function validateDesign(raw: unknown): TemplateDesign {
   const editableKeys = new Set(["name", "guardian", "number", "dob", "class", "conduct", "dues", "designation", "department", "joined", "left", "year", "section", "admitted"]);
   if (d.editableFields && (!Array.isArray(d.editableFields) || d.editableFields.some(k => !editableKeys.has(k)) || new Set(d.editableFields).size !== d.editableFields.length))
     throw Error("Choose valid document-only editable fields.");
-  if (d.bundledBackground && d.bundledBackground !== "/template-artwork/school-leaving-green-gold-v1.png" && !bundledTemplateAssets.has(d.bundledBackground))
+  if(d.documentKind && !["fee_voucher","payslip"].includes(d.documentKind))throw Error("Choose a supported financial document type.");
+  if(d.documentKind && d.audience !== (d.documentKind === "fee_voucher" ? "student" : "staff"))throw Error("Keep the financial document recipient type.");
+  if (d.bundledBackground && !financialBackgrounds.has(d.bundledBackground) && d.bundledBackground !== "/template-artwork/school-leaving-green-gold-v1.png" && !bundledTemplateAssets.has(d.bundledBackground))
     throw Error("Choose a supplied template background.");
   const keys = new Set([
     ...documentFields.map((f) => f[0]),
@@ -389,6 +395,7 @@ export function validateDesign(raw: unknown): TemplateDesign {
   if (markers.some((k) => !keys.has(k)))
     throw Error("The wording contains an unknown field marker.");
   return {
+    documentKind: d.documentKind,
     originName: str(d.originName, 180) || undefined,
     resultLayout: d.resultLayout === true,
     bundledBackground: d.bundledBackground,

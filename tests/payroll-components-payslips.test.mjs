@@ -92,7 +92,7 @@ test("empty approved periods expose recovery and generated payslips are printabl
   assert.match(panel, /View or print payslip/);
   assert.match(route, /authorize\("payroll.view"\)/);
   assert.match(route, /i\.organization_id=\?2/);
-  assert.match(route, /layout:\s*"employee"/);
+  assert.match(route, /renderFinancialDocument\(auth,"payslip"/);
   assert.match(await read("lib/report-layout.ts"), /Print \/ Save PDF/);
 });
 

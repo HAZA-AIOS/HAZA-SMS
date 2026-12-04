@@ -5,7 +5,7 @@ import { resolve, dirname } from "node:path";
 import ts from "typescript";
 import { setup, load as loadModule, read } from "./support/assessment-fixture.mjs";
 const catalog = loadModule(read("lib/document-template-catalog.ts"));
-const {starterTemplates, validateDesign} = loadModule(read("lib/document-template-design.ts"), {"./document-template-catalog":catalog});
+const {starterTemplates, validateDesign} = loadModule(read("lib/document-template-design.ts"), {"./document-template-catalog":catalog,"./financial-document-design":loadModule(read("lib/financial-document-design.ts"))});
 const root = new URL("../", import.meta.url).pathname,
   site = "https://school.test";
 function fixture() {

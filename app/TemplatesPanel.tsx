@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAppDialogs } from "./AppDialogs";
+import FinancialDocumentGenerator from "./FinancialDocumentGenerator";
 import { StudyDialog } from "./StudyForms";
 import {
   starterTemplates,
@@ -32,6 +33,7 @@ type Options = {
   allCampuses: boolean;
   canManage: boolean;
   canIssue: boolean;
+  canPrintVouchers?:boolean; canPrintPayslips?:boolean;
   classes: Choice[];
   sections: Choice[];
   years: Choice[];
@@ -121,6 +123,7 @@ export default function TemplatesPanel() {
       offset: String(offset),
       archived: archived ? "1" : "0",
       blank: tab === "Blank Forms" ? "1" : "0",
+      financial: tab === "Financial documents" ? "1" : "0",
     });
     fetch(
       (tab === "Issued Documents"
@@ -219,6 +222,7 @@ export default function TemplatesPanel() {
       <nav className="template-tabs" aria-label="Templates sections">
         {[
           "Template Library",
+          "Financial documents",
           ...(options?.canManage ? ["Create / Upload Design"] : []),
           ...(options?.canIssue ? ["Generate Documents"] : []),
           "Issued Documents",
@@ -324,7 +328,7 @@ export default function TemplatesPanel() {
               <small>
                 {t.config.category} ·{" "}
                 {t.id.startsWith("starter:")
-                  ? (t.config.bundledBackground || t.config.background ? "Artwork template" : "Basic template")
+                  ? (t.config.documentKind ? "Global financial starter" : t.config.bundledBackground || t.config.background ? "Artwork template" : "Basic template")
                   : t.campus_id
                     ? "Campus template"
                     : "School template"}
@@ -338,7 +342,7 @@ export default function TemplatesPanel() {
               </p>
               {t.config.originName && <p>Design: {t.config.originName}</p>}
               <div className="template-actions">
-                {options?.canIssue &&
+                {(t.config.documentKind ? (t.config.documentKind==="fee_voucher"?options?.canPrintVouchers:options?.canPrintPayslips) : options?.canIssue) &&
                   !t.archived_at &&
                   icon(
                     tab === "Generate Documents"
@@ -480,8 +484,7 @@ export default function TemplatesPanel() {
           }}
         />
       )}
-      {generate && options && (
-        <TemplateGenerator
+      {generate && options && (generate.config.documentKind ? <FinancialDocumentGenerator template={generate} campusId={campus} campuses={options.campuses} canManage={options.canManage} onClose={()=>setGenerate(null)}/> : <TemplateGenerator
           template={generate}
           campusId={campus}
           options={options}
@@ -699,9 +702,14 @@ function TemplateEditor({
                 ))}
               </select>
             </label>
+            <label>Document type<select value={design.documentKind||"standard"} disabled={!!t.id&&!t.id.startsWith("starter:")} onChange={e=>{
+              const kind=e.target.value as "fee_voucher"|"payslip"|"standard";
+              update({documentKind:kind==="standard"?undefined:kind,audience:kind==="payslip"?"staff":"student",category:kind==="standard"?design.category:"Financial documents",fields:[],body:"",signatures:[],bundledBackground:undefined});
+            }}><option value="standard">Certificate / letter / form</option><option value="fee_voucher">Student fee voucher</option><option value="payslip">Employee payslip</option></select></label>
+            {design.documentKind&&<p>Financial values come from the selected voucher or payslip. Upload an empty background and add or move the required fields.</p>}
             <label>
               Recipient
-              <select
+              <select disabled={!!design.documentKind}
                 value={design.audience}
                 onChange={(e) =>
                   update({

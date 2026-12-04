@@ -20,6 +20,7 @@ export async function GET(request: Request) {
       p = new URL(request.url).searchParams,
       campus = scopeCampus(auth, p.get("campusId"), true);
     const sheet = await findTemplate(auth, p.get("templateId") || "");
+    if(sheet.config.documentKind)throw new TemplateError("Print this design against an existing voucher or payslip.");
     if (sheet.campus_id && sheet.campus_id !== campus)
       throw new TemplateError("Choose the template's campus.", 403);
     if (p.get("mode") === "assessments") {
@@ -59,6 +60,7 @@ export async function POST(request: Request) {
       body = (await request.json()) as Record<string, unknown>;
     const campus = scopeCampus(auth, String(body.campusId || ""), true),
       sheet = await findTemplate(auth, String(body.templateId || ""));
+    if(sheet.config.documentKind)throw new TemplateError("Print this design against an existing voucher or payslip.");
     if (sheet.campus_id && sheet.campus_id !== campus)
       throw new TemplateError("Choose the template's campus.", 403);
     if (Number(body.revision) !== sheet.revision)
