@@ -40,7 +40,7 @@ export function renderTemplate(
             ? image(f.key)
             : esc(values[f.key] || "");
     return (
-      '<div class="placed' + (f.height ? ' bounded' : '') + '" style="' + (f.height ? 'height:' + f.height + '%;' : '') + (f.color ? 'color:' + f.color + ';' : '') + 'left:' +
+      '<div class="placed' + (f.height ? ' bounded' : '') + '" style="' + (f.lineHeight ? 'line-height:'+f.lineHeight+';' : '') + (f.height ? 'height:' + f.height + '%;' : '') + (f.color ? 'color:' + f.color + ';' : '') + 'left:' +
       f.x +
       "%;top:" +
       f.y +
