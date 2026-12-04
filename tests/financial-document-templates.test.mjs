@@ -21,6 +21,7 @@ test('two global financial starters validate and resolve for every tenant withou
 test('fee values preserve invoice balance and identify included arrears without adding them twice',()=>{
  const f=fixture(),v=f.print.financialDocumentValues('fee_voucher',{invoice_number:'V1',total_amount:110,subtotal:100,late_fee:20,discount_amount:10,paid_amount:30,balance_amount:80},[{description:'Previous arrears',amount:40}],'USD');
  assert.equal(v.total_fee,'USD 110');assert.equal(v.arrears,'USD 40');assert.equal(v.net_payable,'USD 80');assert.equal(v.amount_words,'USD eighty only');assert.equal(v.payment_date,'');
+ const legacy=f.print.financialDocumentValues('fee_voucher',{invoice_number:'LEGACY-BALANCE-X',billing_month:'LEGACY-123',total_amount:100,balance_amount:80},[],'USD');assert.equal(legacy.arrears,'USD 100');assert.equal(legacy.net_payable,'USD 80');assert.equal(legacy.billing_month,'');
  assert.equal(f.print.amountInWords(12.05,'GBP'),'GBP twelve and 05/100 only');assert.equal(f.print.amountInWords(0,'PKR'),'PKR zero only');
 });
 test('financial voucher prints retain every invoice item across additional sheets and escape descriptions',async()=>{
