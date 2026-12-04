@@ -117,7 +117,7 @@ export async function POST(request: Request) {
         String(v || "").slice(0, 4000),
       ]),
     );
-    if (people.length > 1 && (sheet.config.editableFields || []).some(k => k !== "conduct" && custom[k]?.trim()))
+    if (people.length > 1 && (sheet.config.editableFields || []).some(k => !["conduct", "year"].includes(k) && custom[k]?.trim()))
       throw new TemplateError("Select one recipient for document-specific edits. Bulk issuance uses each student's recorded values.");
     const requestKey = String(body.requestKey || "");
     if (!/^[a-z0-9-]{12,80}$/i.test(requestKey))
