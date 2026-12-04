@@ -1,3 +1,5 @@
+import {renderDesignedReport,validateReportPrintDesign} from "../../../lib/report-print-design";
+import {readReportPrintDesign} from "../../../lib/report-print-storage";
 import {readReportRows} from "../../../lib/report-finance-read";
 import {financialReports} from "../../../lib/financial-statement-reports";
 import {additionalRegisters} from "../../../lib/additional-report-registers";
@@ -657,6 +659,20 @@ export async function GET(request: Request) {
     );
   const identity=await loadReportIdentity(env.DB,auth.organizationId,campusId);
   if(params.get("header")==="plain")identity.logo="";
+  if(key==="fees.receivables"){
+    let design;
+    try{
+      const draft=params.get("draftDesign");
+      if(draft&&draft.length>14000)throw Error("The print design is too large.");
+      design=draft?validateReportPrintDesign(JSON.parse(draft)):await readReportPrintDesign(env.DB,auth.organizationId,campusId,params.get("printLayoutId")||undefined);
+    }catch(e){throw new SelectionError(e instanceof Error?e.message:"Choose a valid report design.");}
+    const labels:Array<[string,string]>=[];
+    if(period!=="all")labels.push(["From",from],["To",to]);
+    for(const field of spec.controls){const choice=field.choices.find(c=>c.value===params.get(field.key));if(choice)labels.push([field.label,choice.label]);}
+    labels.push(...statement.labels);
+    const html=renderDesignedReport(identity,data.columns,data.rows,labels,design,!!params.get("group"));
+    return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"private, no-store","x-frame-options":"DENY"}});
+  }
   const printedRows=data.rows.map(row=>Object.fromEntries(data.columns.map(col=>[col.key,col.type==="money"?reportMoney(row[col.key],identity.currency):row[col.key]])));
   const values:Array<[string,string]>=[["Records",String(printedRows.length)]];
   if(period!=="all")values.push(["From",from],["To",to]);

@@ -64,3 +64,20 @@ test('a monthly budget distinguishes zero from missing and can only be changed i
   assert.equal((await post({action:'clear'})).status,200);assert.equal(await value(),null);
   assert.equal(f.sql.prepare("SELECT count(*) n FROM audit_logs WHERE entity_type='finance_report_budget'").get().n,3);
 });
+
+test('outstanding draft and saved prints retain all filtered vouchers and reject unauthorized layouts',async t=>{
+  const f=setup();t.after(()=>f.sql.close());const get=reports(f);
+  const {printDesign,printStorage}=await import('./support/report-print-fixture.mjs');
+  const insert=f.sql.prepare(`INSERT INTO fee_invoices(id,organization_id,campus_id,academic_year_id,student_id,fee_assignment_id,invoice_number,billing_month,issued_on,due_on,total_amount,balance_amount,created_by) VALUES(?, 'org', ?, 'year', ?, 'fixture', ?, ?, '2026-01-01', '2026-01-10',100,100,'teacher')`);
+  for(let i=0;i<8;i++)insert.run('iv'+i,i===7?'campus2':'campus','student','Voucher-'+i,'2026-'+String(i+1).padStart(2,'0'));
+  const draft={...printDesign.defaultReportPrintDesign(),rowsPerPage:5,title:'Verified outstanding',columns:[{key:'invoice',label:'Voucher',width:10,visible:true},{key:'balance',label:'Due now',width:10,visible:true}]};
+  const args={key:'fees.receivables',mode:'all',format:'print',draftDesign:JSON.stringify(draft)};
+  const response=await get(args);assert.equal(response.status,200,await response.clone().text());const html=await response.text();
+  assert.match(html,/Verified outstanding/);assert.match(html,/>700</);assert.match(html,/Sheet 2 of 2/);assert.doesNotMatch(html,/Voucher-7/);
+  assert.equal((html.match(/<td>Voucher-/g)||[]).length,7);
+  await printStorage.ensureReportPrintLayouts(f.env.DB);
+  f.sql.prepare("INSERT INTO report_print_layouts(id,organization_id,campus_id,report_key,name,config_json,is_default,updated_by) VALUES('saved','org','campus','fees.receivables','Saved',?,1,'teacher')").run(JSON.stringify(draft));
+  const saved=await(await get({key:'fees.receivables',format:'print'})).text();assert.match(saved,/Verified outstanding/);
+  assert.equal((await get({...args,draftDesign:'bad'})).status,400);
+  assert.equal((await get({key:'fees.receivables',format:'print',printLayoutId:'foreign'})).status,400);
+});

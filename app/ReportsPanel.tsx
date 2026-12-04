@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import ReportCriteriaFields from "./ReportCriteriaFields";
+import ReportPrintDesigner from "./ReportPrintDesigner";
 import ReportBudgetEditor from "./ReportBudgetEditor";
 import StudentStatementFinder from "./StudentStatementFinder";
 import "./styles/report-finder.css";
@@ -64,6 +65,7 @@ export default function ReportsPanel() {
   const [message, setMessage] = useState("");
 
   const [selections,setSelections]=useState<Record<string,string>>({});
+  const [printLayoutId,setPrintLayoutId]=useState("");
   const [offset,setOffset] = useState(0);
 
   useEffect(() => {
@@ -119,6 +121,7 @@ export default function ReportsPanel() {
     clearPreview();
     if (!report) dialog.current?.close();
     setSelections({});
+    setPrintLayoutId("");
     setSelected(report);
   }
 
@@ -167,6 +170,7 @@ export default function ReportsPanel() {
     if (!selected) return "#";
     const query = queryString(selected,campusId,from,to,selections);
     query.set("format", format);
+    if(selected.key==="fees.receivables"&&printLayoutId)query.set("printLayoutId",printLayoutId);
     return `/api/reports?${query}`;
   }
 
@@ -239,6 +243,7 @@ export default function ReportsPanel() {
                 <button type="button" disabled={busy} onClick={() => runReport()} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? "Running…" : "Run report"}</button></div>
               </div>
 
+              {selected.key==="fees.receivables" && catalog?.canExport && <ReportPrintDesigner campusId={campusId} query={queryString(selected,campusId,from,to,selections).toString()} onSelect={setPrintLayoutId}/>}
               {selected.key==="financial.budget" && catalog?.canManageBudget && <ReportBudgetEditor campusId={campusId} month={selections.month||today.slice(0,7)} onSaved={clearPreview}/>}
               {message ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-100">{message}</p> : null}
               {!result && !busy ? <div className="mt-4 rounded-xl border border-dashed border-slate-700 p-10 text-center"><p className="text-3xl">📑</p><h3 className="mt-2 font-bold text-white">Choose filters and run the report</h3><p className="mt-1 text-sm text-slate-400">Only records allowed by your role and campus scope will be included.</p></div> : null}
