@@ -1,3 +1,4 @@
+import { uploadedTemplates, bundledTemplateAssets } from "./document-template-catalog";
 export const templateCategories = [
   "Student certificates",
   "Awards and appreciation",
@@ -24,6 +25,8 @@ export type DesignField = {
 };
 export type TemplateDesign = {
   title: string;
+  originName?: string;
+  resultLayout?: boolean;
   category: string;
   audience: "student" | "staff" | "general";
   orientation: "portrait" | "landscape";
@@ -46,6 +49,7 @@ export type TemplateDesign = {
 };
 export const documentFields = [
   ["school", "School name"],
+  ["exam", "Examination name"],
   ["wording", "Certificate wording"],
   ["conduct", "Conduct remark"],
   ["dues", "Fee / dues arrears"],
@@ -273,7 +277,7 @@ export const starterTemplates = catalog.flatMap(
         prefix: "DOC",
       } as TemplateDesign,
     })),
-);
+).concat(uploadedTemplates);
 export function validateDesign(raw: unknown): TemplateDesign {
   if (!raw || typeof raw !== "object") throw Error("Enter template details.");
   const d = raw as TemplateDesign;
@@ -314,10 +318,10 @@ export function validateDesign(raw: unknown): TemplateDesign {
     throw Error("Use custom_field_name for custom fields (up to 30).");
   if (new Set(d.customFields).size !== d.customFields.length)
     throw Error("Custom field names must be unique.");
-  const editableKeys = new Set(["name", "guardian", "number", "dob", "class", "conduct", "dues"]);
+  const editableKeys = new Set(["name", "guardian", "number", "dob", "class", "conduct", "dues", "designation", "department", "joined", "left", "year", "section", "admitted"]);
   if (d.editableFields && (!Array.isArray(d.editableFields) || d.editableFields.some(k => !editableKeys.has(k)) || new Set(d.editableFields).size !== d.editableFields.length))
     throw Error("Choose valid document-only editable fields.");
-  if (d.bundledBackground && d.bundledBackground !== "/template-artwork/school-leaving-green-gold-v1.png")
+  if (d.bundledBackground && d.bundledBackground !== "/template-artwork/school-leaving-green-gold-v1.png" && !bundledTemplateAssets.has(d.bundledBackground))
     throw Error("Choose a supplied template background.");
   const keys = new Set([
     ...documentFields.map((f) => f[0]),
@@ -372,6 +376,8 @@ export function validateDesign(raw: unknown): TemplateDesign {
   if (markers.some((k) => !keys.has(k)))
     throw Error("The wording contains an unknown field marker.");
   return {
+    originName: str(d.originName, 180) || undefined,
+    resultLayout: d.resultLayout === true,
     bundledBackground: d.bundledBackground,
     editableFields: d.editableFields,
     margin,

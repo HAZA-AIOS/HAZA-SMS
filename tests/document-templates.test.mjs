@@ -3,11 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import ts from "typescript";
-import { setup } from "./support/assessment-fixture.mjs";
-import {
-  starterTemplates,
-  validateDesign,
-} from "../lib/document-template-design.ts";
+import { setup, load as loadModule, read } from "./support/assessment-fixture.mjs";
+const catalog = loadModule(read("lib/document-template-catalog.ts"));
+const {starterTemplates, validateDesign} = loadModule(read("lib/document-template-design.ts"), {"./document-template-catalog":catalog});
 const root = new URL("../", import.meta.url).pathname,
   site = "https://school.test";
 function fixture() {
@@ -455,4 +453,52 @@ test("leaving certificate dues follow statement carry-forward rules and fee perm
   f.setAuth({permissions:new Set(['templates.view','templates.issue','students.view'])});
   const hidden=await f.post('generate',base);
   assert.ok(!(await hidden.text()).includes('1,250'));
+});
+
+test('all twenty uploaded designs are uniquely mapped, editable, available across schools and have bundled artwork', async (t) => {
+ const uploaded=starterTemplates.filter(t=>t.config.originName);
+ assert.equal(uploaded.length,20);
+ assert.equal(new Set(uploaded.map(t=>t.config.originName)).size,20);
+ assert.equal(uploaded.filter(t=>t.config.audience==='staff').length,10);
+ assert.equal(uploaded.filter(t=>t.config.category==='Results and progress').length,4);
+ assert.equal(uploaded.filter(t=>t.config.orientation==='landscape').length,3);
+ const f=fixture(); t.after(()=>f.sql.close());
+ for(const row of uploaded){
+  assert.doesNotThrow(()=>validateDesign(row.config),row.config.title);
+  assert.ok(readFileSync(resolve(root,'public'+row.config.bundledBackground)).length>1000);
+  const res=await f.post('generate',{templateId:row.id,revision:row.revision,campusId:'campus',recipientIds:[],issueDate:'2026-12-04',custom:{},requestKey:crypto.randomUUID(),preview:true,blank:true});
+  assert.equal(res.status,200,row.config.title+': '+await res.clone().text());
+  const html=await res.text();
+  assert.ok(html.includes('https://school.test'+row.config.bundledBackground));
+  assert.ok(!/Sajida|Perveen|Muhammad Ayan|Muhammad Abdullah|01 December 2026|TMS-MAIN-000035/.test(html),row.config.title);
+  assert.ok(!html.includes('{{'));
+ }
+ const saved=await data(await f.save(uploaded.find(t=>t.config.originName==='Experience Letter 4.png').config));
+ const copy=(await data(await f.get('',{id:saved.id}))).template.config;
+ assert.equal(copy.originName,'Experience Letter 4.png');
+ assert.equal(copy.bundledBackground,uploaded.find(t=>t.config.originName==='Experience Letter 4.png').config.bundledBackground);
+ assert.ok(copy.editableFields.includes('joined'));
+});
+
+test('staff experience design resolves recorded father name and service dates without changing the employee',async(t)=>{
+ const f=fixture();t.after(()=>f.sql.close());
+ f.sql.exec(`INSERT INTO staff(id,organization_id,campus_id,employee_number,first_name,phone,father_name,joined_on,left_on,designation,department,created_by) VALUES('employee','org','campus','E-1','Fictional Employee','00000000000','Fictional Father','2020-01-01','2026-12-01','Teacher','Academics','teacher');`);
+ const row=starterTemplates.find(t=>t.config.originName==='Experience Letter 1.png');
+ const body={templateId:row.id,revision:1,campusId:'campus',recipientIds:['employee'],issueDate:'2026-12-04',custom:{},requestKey:crypto.randomUUID(),preview:true};
+ const r=await f.post('generate',body);assert.equal(r.status,200,await r.clone().text());const html=await r.text();
+ for(const value of ['Fictional Father','2020-01-01','2026-12-01','Teacher']) assert.ok(html.includes(value));
+ const edit=await f.post('generate',{...body,custom:{guardian:'Document-only guardian',joined:'2021-01-01'}});
+ assert.ok((await edit.text()).includes('Document-only guardian'));
+ assert.equal(f.sql.prepare("SELECT joined_on FROM staff WHERE id='employee'").get().joined_on,'2020-01-01');
+});
+
+test('result summary includes all subject maxima and leaves percentage blank when marks are missing',async(t)=>{
+ const f=fixture();t.after(()=>f.sql.close());
+ f.sql.exec(`INSERT INTO subjects(id,organization_id,name,code) VALUES('english','org','English','ENG');
+ INSERT INTO assessments(id,organization_id,campus_id,academic_year_id,class_id,subject_id,title,assessment_date,maximum_marks,status,created_by,examination_type_id) VALUES('exam-math','org','campus','year','class','math','Term exam','2026-12-01',100,'published','teacher','type'),('exam-english','org','campus','year','class','english','Term exam','2026-12-01',50,'published','teacher','type');
+ INSERT INTO assessment_marks(id,organization_id,campus_id,assessment_id,student_id,obtained_marks,entered_by,enrollment_id) VALUES('complete','org','campus','exam-math','student',80,'teacher','en'),('missing','org','campus','exam-english','student',NULL,'teacher','en');`);
+ const row=starterTemplates.find(t=>t.config.originName==='result card 1.png');
+ const r=await f.post('generate',{templateId:row.id,revision:1,campusId:'campus',recipientIds:['student'],issueDate:'2026-12-04',assessmentId:'exam-math',custom:{},requestKey:crypto.randomUUID(),preview:true});
+ assert.equal(r.status,200,await r.clone().text());const html=await r.text();
+ assert.ok(html.includes('150'));assert.ok(html.includes('80'));assert.ok(!html.includes('80%'));assert.ok(html.includes('Term exam'));
 });

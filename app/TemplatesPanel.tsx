@@ -335,6 +335,7 @@ export default function TemplatesPanel() {
                 {t.config.language === "ur" ? "Urdu" : "English"} · v
                 {t.revision}
               </p>
+              {t.config.originName && <p>Design: {t.config.originName}</p>}
               <div className="template-actions">
                 {options?.canIssue &&
                   !t.archived_at &&
@@ -885,7 +886,7 @@ function TemplateEditor({
                       })
                     }
                   />
-                  {documentFields.find(f => f[0] === k)?.[1] || k.replaceAll("_", " ")}
+                  {documentFields.find(f => f[0] === k)?.[1] || k.replace(/^custom_/, "").replaceAll("_", " ")}
                 </label>
               ))}
             </div>
@@ -1518,7 +1519,7 @@ function TemplateGenerator({
             )}
           </>
         )}
-        {!!t.config.editableFields?.length && <p>These optional edits apply only to this document. Student profiles and fee ledgers stay unchanged. Select one student for individual edits; bulk documents use each student’s recorded details and a shared conduct remark. Conduct and arrears must be reviewed before issuance.</p>}
+        {!!t.config.editableFields?.length && <p>These optional edits apply only to this document. Profile records remain unchanged. Individual record overrides require one recipient. Session and conduct can be shared across a batch. Review the preview before issuance.</p>}
         <div className="template-form-grid">
           {[
             ...(t.config.audience === "general" ? ["name"] : []),
@@ -1526,11 +1527,11 @@ function TemplateGenerator({
             ...t.config.customFields,
           ].map((k) => (
             <label key={k}>
-              {documentFields.find(f => f[0] === k)?.[1] || k.replaceAll("_", " ")}
+              {documentFields.find(f => f[0] === k)?.[1] || k.replace(/^custom_/, "").replaceAll("_", " ")}
               <textarea
                 rows={k === "remarks" ? 4 : 2}
-                placeholder={t.config.editableFields?.includes(k) ? "Leave empty to use the recorded value" : ""}
-                disabled={busy || (!!t.config.editableFields?.includes(k) && k !== "conduct" && ids.length > 1)}
+                placeholder={t.config.editableFields?.includes(k) ? "Leave empty to use the recorded value" : k === "custom_roll_number" ? "Leave empty to use the recorded roll number" : ""}
+                disabled={busy || (!!t.config.editableFields?.includes(k) && !["conduct", "year"].includes(k) && ids.length > 1)}
                 value={custom[k] || ""}
                 onChange={(e) =>
                   setCustom((old) => ({ ...old, [k]: e.target.value }))

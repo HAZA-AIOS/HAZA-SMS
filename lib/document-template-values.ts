@@ -94,7 +94,7 @@ export async function templateValues(
     if (!row)
       throw new TemplateError("Student unavailable in this campus.", 404);
     const placement = await env.DB.prepare(
-      `SELECT c.name class,se.name section,y.name year,e.ended_on,e.status FROM enrollments e
+      `SELECT c.name class,se.name section,y.name year,e.ended_on,e.status,e.roll_number FROM enrollments e
    LEFT JOIN classes c ON c.id=e.class_id AND c.organization_id=e.organization_id LEFT JOIN sections se ON se.id=e.section_id AND se.organization_id=e.organization_id
    LEFT JOIN academic_years y ON y.id=e.academic_year_id AND y.organization_id=e.organization_id
    WHERE e.organization_id=?1 AND e.campus_id=?2 AND e.student_id=?3 ORDER BY e.status='active' DESC,coalesce(e.enrolled_on,'') DESC,e.updated_at DESC,e.id LIMIT 1`,
@@ -112,6 +112,7 @@ export async function templateValues(
       admitted: row.admitted_on || "",
       class: placement?.class || "",
       section: placement?.section || "",
+      custom_roll_number: placement?.roll_number || "",
       year: placement?.year || "",
       left:
         placement && ["withdrawn", "graduated"].includes(placement.status)
@@ -136,8 +137,8 @@ export async function templateValues(
         throw new TemplateError("Examination access is required.", 403);
       const marks = await env.DB.prepare(
         `SELECT su.name subject,a.maximum_marks,m.obtained_marks,m.grade_label,m.is_absent,m.teacher_remarks
-    FROM assessments base JOIN assessments a ON a.organization_id=base.organization_id AND a.campus_id=base.campus_id AND a.academic_year_id=base.academic_year_id AND a.class_id=base.class_id AND a.section_id IS base.section_id AND a.term_id IS base.term_id
-    JOIN subjects su ON su.id=a.subject_id AND su.organization_id=a.organization_id JOIN assessment_marks m ON m.assessment_id=a.id AND m.organization_id=a.organization_id AND m.campus_id=a.campus_id AND m.student_id=?3
+    FROM assessments base JOIN assessments a ON a.organization_id=base.organization_id AND a.campus_id=base.campus_id AND a.academic_year_id=base.academic_year_id AND a.class_id=base.class_id AND a.section_id IS base.section_id AND a.term_id IS base.term_id AND a.examination_type_id=base.examination_type_id
+    JOIN subjects su ON su.id=a.subject_id AND su.organization_id=a.organization_id LEFT JOIN assessment_marks m ON m.assessment_id=a.id AND m.organization_id=a.organization_id AND m.campus_id=a.campus_id AND m.student_id=?3
     WHERE base.organization_id=?1 AND base.campus_id=?2 AND base.id=?4 AND base.status='published' AND a.status='published'
     AND EXISTS(SELECT 1 FROM enrollments e WHERE e.organization_id=?1 AND e.campus_id=?2 AND e.student_id=?3 AND e.academic_year_id=base.academic_year_id AND e.class_id=base.class_id AND (base.section_id IS NULL OR e.section_id=base.section_id))
     ORDER BY su.name,a.title,a.id`,
@@ -149,12 +150,13 @@ export async function templateValues(
           "No published results match this student and examination.",
         );
       const exam = await env.DB.prepare(
-        "SELECT c.name class,s.name section,y.name year FROM assessments a JOIN classes c ON c.id=a.class_id AND c.organization_id=a.organization_id LEFT JOIN sections s ON s.id=a.section_id AND s.organization_id=a.organization_id JOIN academic_years y ON y.id=a.academic_year_id AND y.organization_id=a.organization_id WHERE a.organization_id=?1 AND a.id=?2 AND a.campus_id=?3 AND a.status='published'",
+        "SELECT a.title exam,c.name class,s.name section,y.name year FROM assessments a JOIN classes c ON c.id=a.class_id AND c.organization_id=a.organization_id LEFT JOIN sections s ON s.id=a.section_id AND s.organization_id=a.organization_id JOIN academic_years y ON y.id=a.academic_year_id AND y.organization_id=a.organization_id WHERE a.organization_id=?1 AND a.id=?2 AND a.campus_id=?3 AND a.status='published'",
       )
         .bind(auth.organizationId, assessmentId, campus)
         .first<Record<string, string>>();
       if (exam)
         Object.assign(values, {
+          exam: exam.exam || "",
           class: exam.class || "",
           section: exam.section || "",
           year: exam.year || "",
@@ -178,7 +180,7 @@ export async function templateValues(
       const scored = marks.results.filter(
         (r) => !r.is_absent && r.obtained_marks !== null,
       );
-      const maximum = scored.reduce(
+      const maximum = marks.results.reduce(
           (n, r) => n + Number(r.maximum_marks || 0),
           0,
         ),
@@ -189,7 +191,7 @@ export async function templateValues(
       Object.assign(values, {
         maximum_marks: maximum ? String(maximum) : "",
         obtained_marks: scored.length ? String(obtained) : "",
-        percentage: maximum
+        percentage: maximum && marks.results.every(r => r.is_absent || r.obtained_marks !== null)
           ? Math.round((obtained / maximum) * 10000) / 100 + "%"
           : "",
       });
@@ -221,6 +223,7 @@ export async function templateValues(
     if (!r)
       throw new TemplateError("Employee unavailable in this campus.", 404);
     Object.assign(values, {
+      guardian: r.father_name || "",
       name: r.name,
       number: r.employee_number,
       dob: r.date_of_birth || "",
@@ -232,9 +235,13 @@ export async function templateValues(
     });
     photoId = r.photo_asset_id || "";
   }
+  if (!values.year && design.editableFields?.includes("year")) {
+    const currentYear = await env.DB.prepare("SELECT name FROM academic_years WHERE organization_id=?1 AND is_current=1 ORDER BY starts_on DESC,id LIMIT 1").bind(auth.organizationId).first<{name:string}>();
+    values.year = currentYear?.name || "";
+  }
   // Only explicitly editable document wording can override recorded values.
   for (const key of ["award", "reason", "remarks", ...design.customFields])
-    values[key] = custom[key] || "";
+    values[key] = custom[key] || values[key] || "";
   for (const key of design.editableFields || []) {
     if (custom[key]?.trim()) values[key] = custom[key].trim();
   }
