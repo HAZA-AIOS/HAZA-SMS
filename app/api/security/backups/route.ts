@@ -251,7 +251,7 @@ const tenantTables = [
 ] as const;
 const optionalTenantTables = [
   "document_templates","document_template_versions","issued_documents",
-  "finance_opening_income", "finance_cash_cutoff", "finance_report_budgets", "report_print_layouts",
+  "finance_opening_income", "finance_cash_cutoff", "finance_report_budgets", "report_print_layouts", "financial_document_defaults",
   "campus_whatsapp_connections", "campus_whatsapp_consents", "campus_whatsapp_delivery",
   "email_campus_connections", "email_campus_templates", "email_campus_preferences",
   "email_campus_rules", "email_campus_events",

@@ -38,6 +38,7 @@ export async function GET(request: Request) {
         allCampuses: auth.organizationWide && !auth.activeCampusId,
         canManage: auth.permissions.has("templates.manage"),
         canIssue: auth.permissions.has("templates.issue"),
+        canPrintVouchers: auth.permissions.has("fees.print"), canPrintPayslips: auth.permissions.has("payroll.view"),
         classes: (
           await env.DB.prepare(
             "SELECT c.id,c.name,c.campus_id,c.academic_year_id FROM classes c WHERE c.organization_id=?1 AND (?2='' OR c.campus_id=?2 OR c.campus_id IS NULL) AND c.status='active' ORDER BY c.name",
@@ -71,16 +72,17 @@ export async function GET(request: Request) {
               .toLowerCase()
               .includes(q.toLowerCase()),
           )
+          .filter(t=>p.get("financial")!=="1"||!!t.config.documentKind)
           .filter(
             (t) =>
               p.get("blank") !== "1" || t.config.category === "Blank forms",
           );
     // Keep the established school leaving default, then show the supplied artwork
     // before plain starters so the uploaded designs are discoverable immediately.
-    const rank = (t: typeof starterTemplates[number]) => t.id === "starter:student-0" ? 0 : t.id.startsWith("starter:uploaded-") ? 1 : t.config.bundledBackground ? 2 : 3;
+    const rank = (t: typeof starterTemplates[number]) => t.id === "starter:student-0" ? 0 : t.id.startsWith("starter:finance-") ? .5 : t.id.startsWith("starter:uploaded-") ? 1 : t.config.bundledBackground ? 2 : 3;
     builtin.sort((a,b) => rank(a)-rank(b));
     const rows = await env.DB.prepare(
-      "SELECT id,campus_id,revision,config_json,archived_at FROM document_templates WHERE organization_id=?1 AND (?2='' OR campus_id IS NULL OR campus_id=?2) AND (archived_at IS NOT NULL)=?3 AND instr(lower(title||' '||category||' '||coalesce(json_extract(config_json,'$.originName'),'')),lower(?4))>0 AND (?6=0 OR category='Blank forms') ORDER BY title,id LIMIT 26 OFFSET ?5",
+      "SELECT id,campus_id,revision,config_json,archived_at FROM document_templates WHERE organization_id=?1 AND (?2='' OR campus_id IS NULL OR campus_id=?2) AND (archived_at IS NOT NULL)=?3 AND instr(lower(title||' '||category||' '||coalesce(json_extract(config_json,'$.originName'),'')),lower(?4))>0 AND (?6=0 OR category='Blank forms') AND (?7=0 OR json_extract(config_json,'$.documentKind') IN ('fee_voucher','payslip')) ORDER BY title,id LIMIT 26 OFFSET ?5",
     )
       .bind(
         auth.organizationId,
@@ -89,6 +91,7 @@ export async function GET(request: Request) {
         q,
         Math.max(0, offset - builtin.length),
         Number(p.get("blank") === "1"),
+        Number(p.get("financial") === "1"),
       )
       .all<{
         id: string;

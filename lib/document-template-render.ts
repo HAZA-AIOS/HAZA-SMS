@@ -29,6 +29,8 @@ export function renderTemplate(
         ? replace(d.body)
         : f.key === "text"
         ? replace(f.text)
+        : d.documentKind && ["fee_items","earnings_table","deductions_table"].includes(f.key)
+          ? values[f.key+"_html"] || ""
         : f.key === "results"
           ? results
           : f.key === "logo" ||
@@ -118,7 +120,7 @@ export function renderTemplate(
     (d.orientation === "landscape"
       ? "297mm;min-height:210mm"
       : "210mm;min-height:297mm") +
-    ";margin:16px auto;background:white;overflow:hidden}.artwork{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}.placed{position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}.bounded{overflow:hidden}.bounded img{height:100%}.placed table{font-size:inherit;margin:0;table-layout:fixed;line-height:1.2}.placed table th{background:#07553b;color:white}.placed table td,.placed table th{padding:.17em .3em;overflow-wrap:anywhere}.placed table tbody tr:nth-child(even){background:#e4f1e8}.placed table td:first-child{font-weight:bold}.placed img{max-width:100%;max-height:30mm;object-fit:contain}.flow{position:relative;padding:" +
+    ";margin:16px auto;background:white;overflow:hidden}.artwork{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}.placed{position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}.bounded{overflow:hidden}.bounded img{height:100%}.placed table{font-size:inherit;background:#fffdf4;margin:0;table-layout:fixed;line-height:1.2}.placed table th{background:#07553b;color:white}.placed table td,.placed table th{padding:.17em .3em;overflow-wrap:anywhere}.placed table tbody tr:nth-child(even){background:#e4f1e8}.placed table td:first-child{font-weight:bold}.placed img{max-width:100%;max-height:30mm;object-fit:contain}.flow{position:relative;padding:" +
     (d.margin ?? 16) +
     "mm;min-height:inherit}header{display:flex;align-items:center;gap:5mm;border-bottom:2px solid #246653;padding-bottom:5mm}header img{width:24mm;max-height:30mm;object-fit:contain}h1{font-size:21pt;margin:0}h2{text-align:center;font-size:24pt;margin:12mm 0 9mm}h3{margin:2mm 0;font-size:13pt}p{margin:2mm 0}header p{font-size:10pt}.wording{font-size:" +
     (d.bodyFontSize ?? 13) +
